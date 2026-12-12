@@ -2,6 +2,23 @@
 
 Each release names the version of terminu design (tdp) it follows.
 
+## v1.4.3-cn.17 — tdp v1.3.5
+
+- One row for the quota, where the 5-hour and weekly rows were: every figure that can be asked for is in it now. The coding plan's windows (5 hours, a week, a month) show by default, each with its bar and when it resets; a model's own count, a tool's calls and the last day's usage are folded away under a button that opens them.
+
+## v1.4.3-cn.16 — tdp v1.3.5
+
+- Zhipu GLM's last day of use, listed under the month's own quotas: what each model spent in tokens and how many calls it took, and how often each tool was called. A report, not a limit, so it names its window.
+
+## v1.4.3-cn.15 — tdp v1.3.5
+
+- The two quota rows name their window as the provider counts it: MiniMax's second window is 周, Zhipu GLM's is 月. The row's key follows.
+- The provider's other quotas are folded away under the second window until the user opens them: MiniMax's video count (5 / 5 calls in five hours, 35 / 35 in a week), GLM's monthly MCP calls (search-prime, web-reader, zread) and their total.
+
+## v1.4.3-cn.14 — tdp v1.3.5
+
+- Zhipu GLM's Coding Plan quota, beside MiniMax's: the endpoint decides which one to ask. GLM's 5-hour prompt window fills the 5-hour row, and its monthly MCP-tool usage (search, web-reader, zread calls) fills the other one — the row MiniMax fills with its weekly window. The provider's own key and address come from the settings, as MiniMax's do, and a switch of providers mid-session reads the new one's numbers, not the old one's cache.
+
 ## v1.4.3-cn.13 — tdp v1.3.5
 
 - The Plan row's own buttons: one switches between every task and the ones not done yet, and the row that says how many are hidden opens them all, with a `[收起]` at the end to fold them again. The pointer over a button draws it in the hover colour. A task is a row of its own, cut to what the pane is wide.

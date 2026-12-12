@@ -2,7 +2,7 @@
 // and what each one shows. None touches `$`, so tests can call them.
 
 import type { Background, CacheInfo, GitInfo, Limit, ModelInfo, Modes, PlanInfo, PlanMode, PlanTask, ServiceStatus, SessionInfo, SkillsInfo, TokenInfo, Usage, VersionInfo } from '../types'
-import { compact, countdown, directoryName, duration, effortColor, filesText, isNewer, modeLabel, percentText, PLAN_MARKS, syncText, tasksText, usageColor } from './format'
+import { bar, compact, countdown, directoryName, duration, effortColor, filesText, isNewer, modeLabel, percentText, PLAN_MARKS, syncText, tasksText, usageColor } from './format'
 
 // Catppuccin Mocha: keys in blue, values in text.
 // The pane's background is not drawn here: it is the theme's composerSidebarBackground.
@@ -40,8 +40,7 @@ export const ITEMS: readonly Item[] = [
   { id: 'id', label: '会话', short: 'ID', name: '会话 ID', group: '会话', description: '本次会话 ID 的开头部分', dock: false, inline: false, statusline: false },
   { id: 'context', label: '上下文', short: '上下文', name: '上下文', group: '用量', description: '上下文窗口的使用情况', dock: true, inline: true, statusline: true },
   { id: 'window', label: '窗口', short: '窗口', name: '窗口大小', group: '用量', description: '上下文窗口已用的 token 数与窗口上限', dock: false, inline: false, statusline: false },
-  { id: 'session', label: '5小时', short: '5时', name: '5小时限额', group: '用量', description: '5 小时用量限额，以及重置时间', dock: true, inline: true, statusline: true },
-  { id: 'weekly', label: '7天', short: '7天', name: '7天限额', group: '用量', description: '7 天用量限额，以及重置时间', dock: true, inline: true, statusline: true },
+  { id: 'quota', label: '配额', short: '配额', name: '配额', group: '用量', description: 'Coding Plan 的配额：5 小时、周、月窗口，以及各自的次数与用量明细', dock: true, inline: true, statusline: true },
   { id: 'spend', label: '花费上限', short: '上限', name: '花费上限', group: '用量', description: '网关的花费上限（如果有）', dock: false, inline: false, statusline: false },
   { id: 'cost', label: '花费', short: '花费', name: '会话花费', group: '用量', description: '本次会话到目前为止的花费，与 /cost 统计一致', dock: true, inline: true, statusline: true },
   { id: 'rate', label: '时速', short: '时速', name: '花费速率', group: '用量', description: '本次会话平均每小时花费', dock: false, inline: false, statusline: false },
@@ -80,6 +79,8 @@ export type Snapshot = {
   plan: PlanInfo | null
   planMode: PlanMode
   planExpanded: boolean
+  quotaExpanded: boolean
+  barStyle?: string
   compacts: number
   agents: number
   background: Background // by type, as of Claude's last reply
@@ -93,13 +94,15 @@ export type Seg = { text: string; color: string; bold?: boolean; wrap?: 'truncat
 
 // What a row of an item's own does when it is pressed. The mod's own layer turns it into a button;
 // this stays a plain tag, so the item's own code touches no engine
-export type PlanAction =
-  | { kind: 'mode' } // switch between all the tasks and the ones not done yet
-  | { kind: 'expand' } // show every task
-  | { kind: 'collapse' } // fold them again
+export type RowAction =
+  | { kind: 'mode' } // the plan row: switch between all the tasks and the ones not done yet
+  | { kind: 'expand' } // the plan row: show every task
+  | { kind: 'collapse' } // the plan row: fold them again
+  | { kind: 'quota-expand' } // the quota row: show every quota of the provider
+  | { kind: 'quota-collapse' } // the quota row: fold them again
 
 // A row of an item's own: the text in it, and what it does when it is pressed
-export type Row = { segs: Seg[]; action?: PlanAction; hover?: Hover }
+export type Row = { segs: Seg[]; action?: RowAction; hover?: Hover }
 
 // What a row looks like while the pointer is over it: the surface's own style overrides. The
 // surface applies them to the nearest keyed Box, so a row that has one is what lights up
@@ -112,9 +115,17 @@ export type Hover = {
 
 // What an item shows. Beside the transcript a meter draws a bar, `resets` and `below` take a row of
 // their own (so a long value wraps whole) and `cutStart` keeps the end of a value too long for the row;
-// `rows` are rows of their own under it, for an item that lists things; above the prompt all is text
-// on one row
-export type View = { value: Seg[]; meter?: number; resets?: string; below?: Seg[]; rows?: Row[]; cutStart?: boolean }
+// `rows` are rows of their own under it, for an item that lists things; `label` names the row's key,
+// when the value knows a better name for it than the item does; above the prompt all is text on one row
+export type View = {
+  value: Seg[]
+  meter?: number
+  resets?: string
+  below?: Seg[]
+  rows?: Row[]
+  label?: string
+  cutStart?: boolean
+}
 
 // What an item shows before it has a value, or where it has none: its row is there all the same, so the
 // rows after it do not move when the value comes
@@ -127,6 +138,7 @@ function limitView(limit: Limit | undefined, now: number): View {
     value: [{ text: percentText(limit.percentUsed), color: usageColor(limit.percentUsed) }],
     meter: limit.percentUsed,
     resets: limit.resetsAt === undefined ? NO_VALUE : countdown(Date.parse(limit.resetsAt) - now),
+    label: limit.label,
   }
 }
 
@@ -138,6 +150,10 @@ export function view(id: string, s: Snapshot): View | undefined {
 
 // How many tasks the plan row lists, so it does not fill the pane past what fits
 const PLAN_MAX_ROWS = 12
+
+// How wide a quota window's bar is, in cells: the row also holds the name, the percentage and the
+// countdown, and the pane is narrow
+const QUOTA_BAR_WIDTH = 6
 
 // A task's row: its mark, then its number, then what it says while it is in progress, else its
 // subject. A task that is done or skipped is dimmed; one in progress says what it is doing.
@@ -156,6 +172,21 @@ function planRow(t: PlanTask): Row {
   }
 }
 
+// A window of the quota: its name as the provider calls it, its bar, how much of it is used, and when
+// it resets
+function quotaRow(l: Limit, now: number, style: string | undefined): Seg[] {
+  const b = bar(l.percentUsed, QUOTA_BAR_WIDTH, style)
+  const color = usageColor(l.percentUsed)
+  const segs: Seg[] = [{ text: (l.label ?? l.kind) + ' ', color: C.text }]
+  segs.push({ text: b.filled, color })
+  segs.push({ text: b.empty, color: C.surface })
+  segs.push({ text: ' ' + percentText(l.percentUsed), color })
+  if (l.resetsAt !== undefined) {
+    segs.push({ text: ' ' + countdown(Date.parse(l.resetsAt) - now), color: C.surface })
+  }
+  return segs
+}
+
 // What an item holds, or undefined while it holds nothing
 function held(id: string, s: Snapshot): View | undefined {
   const text = (value: string, color: string = C.text): View => ({ value: [{ text: value, color }] })
@@ -172,10 +203,40 @@ function held(id: string, s: Snapshot): View | undefined {
       const percent = s.usage?.contextPercent ?? 0
       return { value: [{ text: percentText(percent), color: usageColor(percent) }], meter: percent }
     }
-    case 'session':
-      return limit('five_hour')
-    case 'weekly':
-      return limit('seven_day')
+    case 'quota': {
+      // Every quota that can be asked for goes in here: the coding plan's windows (5 hours, a week,
+      // a month) by default, and the rest — a model's own count, a tool's calls, the last day's
+      // usage — folded away until the user asks for them
+      const periods = (s.usage?.limits ?? []).filter(l => l.kind === 'five_hour' || l.kind === 'seven_day')
+      if (periods.length === 0) return undefined
+      const rows: Row[] = []
+      for (const l of periods) rows.push({ segs: quotaRow(l, s.now, s.barStyle) })
+      const quotas = s.usage?.quotas ?? []
+      if (s.quotaExpanded) {
+        for (const q of quotas) {
+          rows.push({ segs: [{ text: `${q.label} ${q.window}  ${q.value}`, color: C.surface }] })
+        }
+        rows.push({
+          segs: [{ text: '[收起]', color: C.surface }],
+          action: { kind: 'quota-collapse' },
+          hover: { color: C.blue },
+        })
+      } else if (quotas.length > 0) {
+        rows.push({
+          segs: [{ text: `[展开] ${quotas.length} 项`, color: C.surface }],
+          action: { kind: 'quota-expand' },
+          hover: { color: C.blue },
+        })
+      }
+      // The row's own value: the windows at a glance, coloured by the tightest of them
+      const tightest = periods.reduce((a, b) => (b.percentUsed > a.percentUsed ? b : a))
+      return {
+        value: [
+          { text: periods.map(l => percentText(l.percentUsed)).join('｜'), color: usageColor(tightest.percentUsed) },
+        ],
+        rows,
+      }
+    }
     case 'spend':
       return limit('spend_limit')
     case 'cost':

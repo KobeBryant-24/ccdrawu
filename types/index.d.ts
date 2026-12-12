@@ -1,4 +1,14 @@
-export type Limit = { kind: string; percentUsed: number; resetsAt?: string }
+// limit: a window of a quota — how much of it is used, when it resets. label names the window as the
+// provider counts it: 5小时, and 周 (MiniMax's weekly) or 月 (GLM's monthly)
+export type Limit = { kind: string; percentUsed: number; resetsAt?: string; label?: string }
+
+// A row of the quota list under the second window: what a model or a tool has used of its count, in
+// the window it counts in. value is the text already written out ('5 / 5 次', '11.5M token')
+export type QuotaRow = {
+  label: string
+  window: string
+  value: string
+}
 
 // contextTokens over contextWindow is contextPercent, in tokens
 export type Usage = {
@@ -7,6 +17,7 @@ export type Usage = {
   contextTokens?: number
   contextWindow?: number
   limits: Limit[]
+  quotas?: QuotaRow[]
   costUsd?: number
 }
 
@@ -175,6 +186,7 @@ export type CcdrawuState = {
   plan: PlanInfo | null
   planMode: PlanMode
   planExpanded: boolean
+  quotaExpanded: boolean
   compacts: number
   agents: number
   background: Background
@@ -207,6 +219,7 @@ declare module 'claude-code' {
       plan: CcdrawuState['plan']
       planMode: CcdrawuState['planMode']
       planExpanded: CcdrawuState['planExpanded']
+      quotaExpanded: CcdrawuState['quotaExpanded']
       compacts: CcdrawuState['compacts']
       agents: CcdrawuState['agents']
       background: CcdrawuState['background']

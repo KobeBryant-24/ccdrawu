@@ -12,6 +12,7 @@ import type {
   Modes,
   PlanInfo,
   PlanMode,
+  QuotaRow,
   ServiceStatus,
   SessionInfo,
   SkillsInfo,
@@ -53,6 +54,7 @@ import { OWL_WIDTH, shellLook, shownToys, toyAt, toyCells, toyDrawing, toyHit, t
 import { registerCommands } from './commands'
 import {
   bar,
+  compactCount,
   countBackground,
   parseShortstat,
   parseStatusV2,
@@ -64,7 +66,7 @@ import {
   usageColor,
   type TaskFile,
 } from './format'
-import { C, ITEMS, view, type PlanAction, type Seg, type Snapshot, type View } from './items'
+import { C, ITEMS, view, type RowAction, type Seg, type Snapshot, type View } from './items'
 import {
   cellWidth,
   chunk,
@@ -107,6 +109,8 @@ const plan = atom({ plugin: 'ccdrawu', key: 'plan' } as const, null as PlanInfo 
 const planMode = atom({ plugin: 'ccdrawu', key: 'planMode' } as const, 'all' as PlanMode)
 // Whether the plan's tasks are all shown or folded past a dozen, and which task's description is open
 const planExpanded = atom({ plugin: 'ccdrawu', key: 'planExpanded' } as const, false)
+// Whether the provider's other quotas are folded away or listed
+const quotaExpanded = atom({ plugin: 'ccdrawu', key: 'quotaExpanded' } as const, false)
 const compacts = atom({ plugin: 'ccdrawu', key: 'compacts' } as const, 0)
 const agents = atom({ plugin: 'ccdrawu', key: 'agents' } as const, 0)
 const background = atom({ plugin: 'ccdrawu', key: 'background' } as const, {} as Background)
@@ -123,14 +127,31 @@ const config = atom({ plugin: 'ccdrawu', key: 'config' } as const, {} as Config)
 // Kept by the host, so a reload keeps what /ccdrawu set
 const manual = atom({ plugin: 'ccdrawu', key: 'manual' } as const, null as Manual)
 
-// MiniMax Coding Plan 的 5 小时窗口与周窗口配额。第三方 API 下 Claude 官方的限额是空的，所以把它
-// 填进那两格：语义一样（一段窗口内已用多少、多久重置），位置也一样，抽屉不用加新的行
+// MiniMax Coding Plan 的配额。general 是 Claude 用的那个模型，给的是百分比；别的模型（video 那种）
+// 给的是次数 —— 它的百分比恒为 100，只数次数
 type MmRemain = {
   model_name: string
   current_interval_remaining_percent: number
   current_weekly_remaining_percent: number
   end_time: number
   weekly_end_time: number
+  current_interval_total_count?: number
+  current_interval_usage_count?: number
+  current_weekly_total_count?: number
+  current_weekly_usage_count?: number
+}
+
+// 智谱 GLM Coding Plan 的配额，/api/monitor/usage/quota/limit 返回的：TOKENS_LIMIT 是 5 小时
+// 提示窗口（number 是窗口的小时数），TIME_LIMIT 是月度 MCP 工具用量（search / web-reader /
+// zread 的次数）。percentage 是已用百分比，nextResetTime 是毫秒时间戳（有时没有）
+type GlmRemain = {
+  type?: string
+  number?: number
+  percentage?: number
+  nextResetTime?: number
+  usage?: number
+  currentValue?: number
+  usageDetails?: { modelCode?: string; usage?: number }[]
 }
 
 // 插件自己的设置：manifest 的 userConfig 里声明的，Claude Code 在启用插件时问用户要，register 时交过来。
@@ -138,13 +159,17 @@ type MmRemain = {
 let minimaxKey = ''
 let minimaxBase = ''
 
-// 取一次用一阵：每轮都问太吵，MiniMax 的额度自己也算请求
-let mmCache: { at: number; limits: Limit[] } | undefined
+// 一家服务商的配额：占那两格的窗口，和展开后才列的明细
+type ProviderPlan = { limits: Limit[]; quotas: QuotaRow[] }
+
+// 取一次用一阵：每轮都问太吵，配额自己也算请求。带上 origin：会话中途换服务商（换 key 重新指了
+// 别家）时，别家不读这家的缓存
+let planCache: { at: number; origin: string; plan: ProviderPlan } | undefined
 const MM_TTL = 5 * 60_000
 
-// MiniMax 的 5 小时窗口与周窗口配额。第三方 API 下 Claude 官方的限额是空的，所以把它填进那两格：
-// 语义一样（一段窗口内已用多少、多久重置），位置也一样，抽屉不用加新的行
-async function minimaxLimits($: Engine): Promise<Limit[] | undefined> {
+// 第三方平台的配额，按主机名分派：MiniMax 或智谱 GLM。第三方 API 下 Claude 官方的限额是空的，
+// 所以把它填进那两格：语义一样（一段窗口内已用多少、多久重置），位置也一样，抽屉不用加新的行
+async function providerLimits($: Engine): Promise<ProviderPlan | undefined> {
   // settings 的 env 里就是发请求用的那把 key（ANTHROPIC_AUTH_TOKEN）和端点地址（ANTHROPIC_BASE_URL）：
   // 同一个服务商的同一把凭证，直接用，不必再填一遍。读的是 Claude Code 已经加载好的那份 settings，
   // 不是自己去开某个文件（refreshModelName 取 effort level 也是这么读的）
@@ -153,22 +178,35 @@ async function minimaxLimits($: Engine): Promise<Limit[] | undefined> {
     | undefined
   const key = minimaxKey !== '' ? minimaxKey : (env?.ANTHROPIC_AUTH_TOKEN ?? '')
   if (key === '') return undefined
-  // 地址：用户填的优先；没填就用 ANTHROPIC_BASE_URL 推（国内站与国际站都对）
+  // 地址：用户填的优先；没填就用 ANTHROPIC_BASE_URL 推
   const base = minimaxBase !== '' ? minimaxBase : (env?.ANTHROPIC_BASE_URL ?? '')
   if (base === '') return undefined
-  // 看的是主机名，不是整条地址：中转服务的路径里也可能带 minimax，那不是 MiniMax 自己的接口
+  // 看的是主机名，不是整条地址：中转服务的路径里也可能带别家的名字，那不是它自己的接口
   let url: URL
   try {
     url = new URL(base)
   } catch {
     return undefined
   }
-  if (!/minimax/i.test(url.hostname)) return undefined
   const now = await $.clock.now()
-  if (mmCache !== undefined && now - mmCache.at < MM_TTL) return mmCache.limits
-  // origin 只留协议和主机，路径（/anthropic 之类）丢掉
+  // origin 只留协议和主机，路径（/anthropic 之类）丢掉；换服务商后不读另一家的缓存
+  if (planCache !== undefined && planCache.origin === url.origin && now - planCache.at < MM_TTL) {
+    return planCache.plan
+  }
+  let plan: ProviderPlan | undefined
+  if (/minimax/i.test(url.hostname)) plan = await minimaxPlan($, url.origin, key)
+  else if (/(^|\.)bigmodel\.cn$/i.test(url.hostname) || /(^|\.)z\.ai$/i.test(url.hostname)) {
+    plan = await glmPlan($, url.origin, key)
+    if (plan !== undefined) plan.quotas.push(...(await glmUsage($, url.origin, key)))
+  }
+  if (plan !== undefined) planCache = { at: now, origin: url.origin, plan }
+  return plan
+}
+
+// MiniMax：general 给百分比（5 小时窗口与周窗口），别的模型（video）给次数
+async function minimaxPlan($: Engine, origin: string, key: string): Promise<ProviderPlan | undefined> {
   const res = await $.http
-    .fetch(`${url.origin}/v1/api/openplatform/coding_plan/remains`, {
+    .fetch(`${origin}/v1/api/openplatform/coding_plan/remains`, {
       headers: { Authorization: `Bearer ${key}` },
     })
     .catch(() => undefined)
@@ -179,33 +217,189 @@ async function minimaxLimits($: Engine): Promise<Limit[] | undefined> {
   } catch {
     return undefined
   }
-  // general 是 Claude 用的那个模型；video 的次数配额是另一回事，不混进来
-  const g = body.model_remains?.find(m => m.model_name === 'general')
+  // general 是 Claude 用的那个模型
+  const all = body.model_remains ?? []
+  const g = all.find(m => m.model_name === 'general')
   if (g === undefined) return undefined
   const limits: Limit[] = [
     {
       kind: 'five_hour',
       percentUsed: 100 - g.current_interval_remaining_percent,
       resetsAt: new Date(g.end_time).toISOString(),
+      label: '5小时',
     },
     {
       kind: 'seven_day',
       percentUsed: 100 - g.current_weekly_remaining_percent,
       resetsAt: new Date(g.weekly_end_time).toISOString(),
+      label: '周',
     },
   ]
-  mmCache = { at: now, limits }
-  return limits
+  // 别的模型的次数配额：百分比恒为 100，只数次数，列在展开的那一段
+  const quotas: QuotaRow[] = []
+  for (const m of all) {
+    if (m.model_name === 'general') continue
+    if ((m.current_interval_total_count ?? 0) > 0) {
+      quotas.push({
+        label: m.model_name,
+        window: '5小时',
+        value: `${m.current_interval_usage_count ?? 0} / ${m.current_interval_total_count} 次`,
+      })
+    }
+    if ((m.current_weekly_total_count ?? 0) > 0) {
+      quotas.push({
+        label: m.model_name,
+        window: '周',
+        value: `${m.current_weekly_usage_count ?? 0} / ${m.current_weekly_total_count} 次`,
+      })
+    }
+  }
+  return { limits, quotas }
+}
+
+// 智谱的近 24h 用量，模型与工具各一个接口返回的
+type GlmModelUsage = {
+  data?: {
+    totalUsage?: {
+      totalModelCallCount?: number
+      totalTokensUsage?: number
+      modelSummaryList?: { modelName?: string; totalTokens?: number }[]
+    }
+  }
+}
+
+type GlmToolUsage = {
+  data?: {
+    totalUsage?: {
+      toolSummaryList?: { toolCode?: string; toolName?: string; totalUsageCount?: number }[]
+    }
+  }
+}
+
+// 时间窗：昨天此刻到今天此刻的末尾，智谱要 yyyy-MM-dd HH:mm:ss（空格要编码，否则 URL 非法）
+function glmTimeRange(now: number): string {
+  const two = (n: number) => String(n).padStart(2, '0')
+  const fmt = (t: Date) =>
+    `${t.getFullYear()}-${two(t.getMonth() + 1)}-${two(t.getDate())} ${two(t.getHours())}:${two(t.getMinutes())}:${two(t.getSeconds())}`
+  const end = new Date(now)
+  end.setMinutes(59, 59, 0)
+  const start = new Date(now - 24 * 3600_000)
+  start.setMinutes(0, 0, 0)
+  return `?startTime=${encodeURIComponent(fmt(start))}&endTime=${encodeURIComponent(fmt(end))}`
+}
+
+// 智谱的近 24h 用量：各模型用了多少 token，各工具被调了多少次。这是用量报表，不是配额
+async function glmUsage($: Engine, origin: string, key: string): Promise<QuotaRow[]> {
+  const rows: QuotaRow[] = []
+  const range = glmTimeRange(await $.clock.now())
+  const headers = { Authorization: key }
+  const m = await $.http
+    .fetch(`${origin}/api/monitor/usage/model-usage${range}`, { headers })
+    .catch(() => undefined)
+  if (m !== undefined && m.ok) {
+    let body: GlmModelUsage
+    try {
+      body = JSON.parse(m.text) as GlmModelUsage
+    } catch {
+      body = {}
+    }
+    const calls = body.data?.totalUsage?.totalModelCallCount ?? 0
+    for (const s of body.data?.totalUsage?.modelSummaryList ?? []) {
+      if (s.modelName === undefined) continue
+      rows.push({
+        label: s.modelName,
+        window: '近24h',
+        value: `${compactCount(s.totalTokens ?? 0)} token / ${calls} 次`,
+      })
+    }
+  }
+  const t = await $.http
+    .fetch(`${origin}/api/monitor/usage/tool-usage${range}`, { headers })
+    .catch(() => undefined)
+  if (t !== undefined && t.ok) {
+    let body: GlmToolUsage
+    try {
+      body = JSON.parse(t.text) as GlmToolUsage
+    } catch {
+      body = {}
+    }
+    for (const s of body.data?.totalUsage?.toolSummaryList ?? []) {
+      if (s.toolCode === undefined) continue
+      rows.push({ label: s.toolCode, window: '近24h', value: `${s.totalUsageCount ?? 0} 次` })
+    }
+  }
+  return rows
+}
+
+// 智谱 GLM：5 小时提示窗口与月度 MCP 工具用量。Authorization 不带 Bearer，智谱的监控接口就这么收
+async function glmPlan($: Engine, origin: string, key: string): Promise<ProviderPlan | undefined> {
+  const res = await $.http
+    .fetch(`${origin}/api/monitor/usage/quota/limit`, {
+      headers: { Authorization: key },
+    })
+    .catch(() => undefined)
+  if (res === undefined || !res.ok) return undefined
+  let body: { data?: { limits?: GlmRemain[] } }
+  try {
+    body = JSON.parse(res.text) as { data?: { limits?: GlmRemain[] } }
+  } catch {
+    return undefined
+  }
+  const all = body.data?.limits ?? []
+  const limits: Limit[] = []
+  const quotas: QuotaRow[] = []
+  // 5 小时提示窗口：number 是窗口的小时数
+  const fiveHour = all.find(l => l.type === 'TOKENS_LIMIT' && l.number === 5)
+  if (fiveHour?.percentage !== undefined) {
+    limits.push({
+      kind: 'five_hour',
+      percentUsed: fiveHour.percentage,
+      resetsAt: fiveHour.nextResetTime === undefined ? undefined : new Date(fiveHour.nextResetTime).toISOString(),
+      label: '5小时',
+    })
+  }
+  // 月度：MCP 工具（search / web-reader / zread）的调用次数
+  const monthly = all.find(l => l.type === 'TIME_LIMIT')
+  if (monthly?.percentage !== undefined) {
+    limits.push({
+      kind: 'seven_day',
+      percentUsed: monthly.percentage,
+      resetsAt: monthly.nextResetTime === undefined ? undefined : new Date(monthly.nextResetTime).toISOString(),
+      label: '月',
+    })
+    if (monthly.usage !== undefined) {
+      quotas.push({
+        label: 'MCP 合计',
+        window: '月',
+        value: `${monthly.currentValue ?? 0} / ${monthly.usage} 次`,
+      })
+    }
+    for (const d of monthly.usageDetails ?? []) {
+      if (d.modelCode === undefined) continue
+      quotas.push({ label: d.modelCode, window: '月', value: `${d.usage ?? 0} 次` })
+    }
+  }
+  return limits.length === 0 ? undefined : { limits, quotas }
 }
 
 // 上一份取到的第三方限额：请求失败时留着它，抽屉不至于从数字跳回空白
 let thirdPartyLimits: Limit[] | undefined
+// 上一份取到的第三方明细，同理
+let thirdPartyQuotas: QuotaRow[] | undefined
 
 async function refreshUsage($: Engine) {
   const u = await $.session.usage()
-  const mm = await minimaxLimits($)
-  if (mm !== undefined) thirdPartyLimits = mm
-  const own = u.rateLimits.map(l => ({ kind: l.kind, percentUsed: l.percentUsed, resetsAt: l.resetsAt }))
+  const plan = await providerLimits($)
+  if (plan !== undefined) {
+    thirdPartyLimits = plan.limits
+    thirdPartyQuotas = plan.quotas
+  }
+  const own = u.rateLimits.map(l => ({
+    kind: l.kind,
+    percentUsed: l.percentUsed,
+    resetsAt: l.resetsAt,
+    label: l.kind === 'five_hour' ? '5小时' : l.kind === 'seven_day' ? '周' : undefined,
+  }))
   const tp = thirdPartyLimits
   // 第三方那两格优先：官方的限额在第三方 API 下是空的
   const limits = tp === undefined ? own : [...own.filter(l => !tp.some(t => t.kind === l.kind)), ...tp]
@@ -215,6 +409,7 @@ async function refreshUsage($: Engine) {
     contextTokens: u.context.tokens,
     contextWindow: u.context.window,
     limits,
+    quotas: thirdPartyQuotas,
     costUsd: u.cost?.usd,
   }))
 }
@@ -546,12 +741,12 @@ function planModeText(mode: PlanMode): string {
 
 // What a row of the plan does when it is pressed. The state changes, and the surface is asked to
 // draw again: nothing else would
-async function pressPlan($: Engine, action: PlanAction): Promise<void> {
+async function pressPlan($: Engine, action: RowAction): Promise<void> {
   await pressPlanState($, action)
   $.ui.invalidate('ui.render')
 }
 
-async function pressPlanState($: Engine, action: PlanAction): Promise<void> {
+async function pressPlanState($: Engine, action: RowAction): Promise<void> {
   switch (action.kind) {
     case 'mode': {
       const current = await read($, planMode)
@@ -563,6 +758,12 @@ async function pressPlanState($: Engine, action: PlanAction): Promise<void> {
       return
     case 'collapse':
       await update($, planExpanded, () => false)
+      return
+    case 'quota-expand':
+      await update($, quotaExpanded, () => true)
+      return
+    case 'quota-collapse':
+      await update($, quotaExpanded, () => false)
       return
   }
 }
@@ -622,6 +823,8 @@ async function readSnapshot($: Engine): Promise<Snapshot> {
     plan: await read($, plan),
     planMode: await read($, planMode),
     planExpanded: await read($, planExpanded),
+    quotaExpanded: await read($, quotaExpanded),
+    barStyle: (await read($, config)).bar,
     compacts: await read($, compacts),
     agents: await read($, agents),
     background: await read($, background),
@@ -977,7 +1180,7 @@ export const register: Register = (on, options) => {
       const petWidth = hasPet ? 14 : 0
       const cells = shown.map(({ item, view: v }) => {
         const value = inlineValue(v)
-        return { label: item.label, value, width: segWidth(value) }
+        return { label: v.label ?? item.label, value, width: segWidth(value) }
       })
       const rows = columnRows(
         cells.map(c => ({ label: cellWidth(c.label), value: c.width })),
@@ -1018,7 +1221,7 @@ export const register: Register = (on, options) => {
     }
 
     // Beside the transcript: a key column and bars for meters, one row after another
-    const keyWidth = Math.max(LABEL, ...shown.map(({ item }) => cellWidth(item.label) + 1))
+    const keyWidth = Math.max(LABEL, ...shown.map(({ item, view: v }) => cellWidth(v.label ?? item.label) + 1))
     const barWidth = Math.max(4, inner - keyWidth - 5)
     // The key keeps its width: a value too long for the row (a path) would squeeze it, and its padding
     // would wrap to an empty second row
@@ -1169,7 +1372,7 @@ export const register: Register = (on, options) => {
     }
     if (issueRow !== null) rows.push(issueRow)
     for (const { item, view: v } of shown) {
-      rows.push(dockRow(item.label, v))
+      rows.push(dockRow(v.label ?? item.label, v))
       if (v.rows !== undefined) {
         // An item that lists things takes a row each, under its own. A row that does something is a
         // button, so the pointer can press it; the pointer over it draws it in the hover colour

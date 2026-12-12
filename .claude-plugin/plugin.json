@@ -1,7 +1,7 @@
 {
   "name": "ccdrawu",
-  "version": "1.4.3-cn.13",
-  "description": "A sidebar and a status line for Claude Code: usage limits, context, model, cost, git and session stats in a pane beside the transcript, or under the prompt. Local fork of vulcanshen/ccdrawu: Chinese interface, and MiniMax Coding Plan quota in the 5-hour and weekly rows.",
+  "version": "1.4.3-cn.17",
+  "description": "A sidebar and a status line for Claude Code: usage limits, context, model, cost, git and session stats in a pane beside the transcript, or under the prompt. Local fork of vulcanshen/ccdrawu: Chinese interface, and MiniMax / Zhipu GLM Coding Plan quota in the 5-hour and weekly rows.",
   "author": { "name": "vulcanshen" },
   "repository": "https://github.com/KobeBryant-24/ccdrawu",
   "license": "GPL-3.0",
@@ -9,15 +9,15 @@
   "userConfig": {
     "minimax_api_key": {
       "type": "string",
-      "title": "MiniMax API Key",
-      "description": "查询 MiniMax Coding Plan 的 5 小时 / 周配额用。填了就显示在抽屉的 5小时 / 7天 两行，留空则不显示第三方配额。",
+      "title": "第三方 API Key",
+      "description": "查询第三方 Coding Plan 配额用（MiniMax、智谱 GLM 都行）。填了就显示在抽屉的 5小时 / 7天 两行，留空则用 settings 里 ANTHROPIC_AUTH_TOKEN 那把。",
       "sensitive": true,
       "required": false
     },
     "minimax_base_url": {
       "type": "string",
-      "title": "MiniMax API 地址",
-      "description": "留空则用 settings 里 ANTHROPIC_BASE_URL 的地址（国内站与国际站都对）。要指定就填：国内站 https://api.minimaxi.com，国际站 https://api.minimax.io",
+      "title": "第三方 API 地址",
+      "description": "留空则用 settings 里 ANTHROPIC_BASE_URL 的地址。要指定就填：MiniMax 国内站 https://api.minimaxi.com、国际站 https://api.minimax.io；智谱国内 https://open.bigmodel.cn、国际 https://api.z.ai",
       "required": false
     }
   }
