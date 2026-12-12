@@ -13,6 +13,9 @@ import type {
   PlanInfo,
   PlanMode,
   QuotaRow,
+  MessageRow,
+  MessageFilter,
+  PaneView,
   ServiceStatus,
   SessionInfo,
   SkillsInfo,
@@ -85,6 +88,7 @@ import {
   type Placement,
   segWidth,
   showsAnywhere,
+  truncateCells,
 } from './layout'
 import { claudeDir, locations } from './paths'
 import { statuslineFile } from './statusline'
@@ -104,6 +108,113 @@ const sessionInfo = atom({ plugin: 'ccdrawu', key: 'session' } as const, {} as S
 const service = atom({ plugin: 'ccdrawu', key: 'status' } as const, null as ServiceStatus | null)
 const skills = atom({ plugin: 'ccdrawu', key: 'skills' } as const, { count: 0 } as SkillsInfo)
 const plan = atom({ plugin: 'ccdrawu', key: 'plan' } as const, null as PlanInfo | null)
+
+// A row of the conversation, as the transcript holds it: one line of it, the way the pane shows it
+function messageLine(text: string): string {
+  return text.replace(/\s+/g, ' ').trim()
+}
+
+// The conversation's rows, as the transcript holds them: the id each has, who wrote it, and its text.
+// The pane lists them, and a click points the transcript at that row.
+const messages = atom({ plugin: 'ccdrawu', key: 'messages' } as const, [] as MessageRow[])
+// Which of the pane's two views is shown: the figures, or the conversation
+const paneView = atom({ plugin: 'ccdrawu', key: 'paneView' } as const, 'overview' as PaneView)
+// Where the reading of the conversation stands: the last row read (the anchor the next read goes on
+// from) and whether the whole of it has been read
+const messageState = atom({ plugin: 'ccdrawu', key: 'messageState' } as const, { cursor: '', all: false })
+// Which of the conversation's rows are listed
+const messageFilter = atom({ plugin: 'ccdrawu', key: 'messageFilter' } as const, 'brief' as MessageFilter)
+
+// The words on the two tabs. English is "overview" and "message"; the fork's interface is Chinese,
+// and this is the one place that says so (the i18n task is #1)
+const OVERVIEW_LABEL = '总览'
+const MESSAGE_LABEL = '消息'
+
+// The words on the switch that says how much of the conversation is listed
+const FILTER_LABELS: Record<MessageFilter, string> = {
+  user: '仅用户',
+  brief: '精简',
+  all: '全部',
+}
+
+// How many of the newest rows of the conversation are read: the most the host gives at once
+const MESSAGE_ALL = 4096
+
+// A row of the conversation, as the host gives it
+type Message = { role?: string; text?: string; uuid?: string; toolResults?: unknown[] }
+
+// Read the conversation's rows: the whole of it the first time, and what came after the last row
+// since — the transcript grows a few rows a turn, and reading all of it each time is work.
+// said: whether to say what came back, under the prompt
+// incremental: whether what came after the last row is enough
+async function refreshMessages($: Engine, said = false, incremental = false): Promise<void> {
+  const st = await read($, messageState)
+  let rows: Message[] | undefined
+  if (incremental && st.all && st.cursor !== '') {
+    const more = await $.session.messages({ after: st.cursor }).catch(() => undefined)
+    if (Array.isArray(more)) rows = more
+  }
+  let whole = false
+  if (rows === undefined) {
+    // The whole of it: the session from its start. last, and not a plain read, because the rows
+    // carry their id only on a read that names last, after or name — and the id is what the pane
+    // points the transcript at. An anchor that is gone (the row was cleared, rewound, or a
+    // compaction took it) brings us here too
+    const all = await $.session.messages({ last: MESSAGE_ALL }).catch(() => undefined)
+    if (!Array.isArray(all)) {
+      if (said) await $.ui.status('ccdrawu: 对话读不出来').catch(() => undefined)
+      return
+    }
+    rows = all
+    whole = true
+  }
+  const msgs: MessageRow[] = whole ? [] : await read($, messages)
+  let cursor = st.cursor
+  for (const m of rows) {
+    if (m.uuid !== undefined && m.uuid !== '') cursor = m.uuid
+    if (m.uuid === undefined || m.uuid === '') continue
+    // A tool result is a user row too, but it is not the person's word, so it is left out
+    if (m.role === 'user' && m.toolResults !== undefined && m.toolResults.length > 0) continue
+    const text = messageLine(m.text ?? '')
+    if (text === '') continue
+    if (msgs.some(x => x.id === m.uuid)) continue
+    msgs.push({ id: m.uuid, role: m.role === 'assistant' ? 'AI' : '你', text })
+  }
+  await update($, messageState, () => ({ cursor, all: true }))
+  await update($, messages, () => msgs)
+  if (said) {
+    await $.ui.status(`ccdrawu: 对话 ${msgs.length} 条（新读 ${rows.length} 行）`).catch(() => undefined)
+  }
+}
+
+// The rows the message view lists, by the filter: the person's alone, the person's and the model's
+// last word in each exchange, or every row
+function filteredMessages(rows: readonly MessageRow[], filter: MessageFilter): MessageRow[] {
+  if (filter === 'all') return [...rows]
+  if (filter === 'user') return rows.filter(r => r.role === '你')
+  // 精简：每一轮留用户那句，和模型这一轮的最后一句
+  const out: MessageRow[] = []
+  let i = 0
+  while (i < rows.length) {
+    if (rows[i].role !== '你') {
+      i += 1
+      continue
+    }
+    out.push(rows[i])
+    let j = i + 1
+    while (j < rows.length && rows[j].role === 'AI') j += 1
+    if (j > i + 1) out.push(rows[j - 1])
+    i = j
+  }
+  return out
+}
+
+// Point the transcript at a row: it moves only while this answers the person's own input, which a
+// click is
+async function jumpToMessage($: Engine, id: string): Promise<void> {
+  await $.ui.scroll({ to: { requestId: id }, block: 'center' }).catch(() => undefined)
+}
+
 // Which tasks the plan row lists: all of them, only the ones not done yet, or all of them unfolded.
 // The config's default, which a session changes for itself with /ccdrawu plan <action>
 const planMode = atom({ plugin: 'ccdrawu', key: 'planMode' } as const, 'all' as PlanMode)
@@ -881,10 +992,15 @@ async function startSession($: Engine) {
   configStamp = undefined
   statusWasShown = false
   await refreshConfig($).catch(() => undefined)
+  // The whole of the conversation, once a session: the pane's message view lists it all, not only
+  // what came after the pane opened
+  quietly(refreshMessages($))
   // The shape of the plan row: the config's default. A session changes it for itself with
   // /ccdrawu plan <action>
   const conf = await read($, config)
   await update($, planMode, () => conf.plan?.mode ?? 'all')
+  await update($, messageFilter, () => conf.message?.filter ?? 'brief')
+  await update($, paneView, () => 'overview')
   quietly(refreshUsage($))
   quietly(refreshModelName($))
   quietly(refreshGit($))
@@ -961,6 +1077,24 @@ export const register: Register = (on, options) => {
       }
       return {}
     }
+    if (word === 'message' || word.startsWith('message ')) {
+      // Not named next: the hook's own next is the continuation, and a binding of that name
+      // inside it shadows it, which the host refuses to load the module for
+      const asked = word.slice(7).trim()
+      const filter: MessageFilter =
+        asked === 'user' || asked === 'brief' || asked === 'all'
+          ? asked
+          : (await read($, messageFilter)) === 'user'
+            ? 'brief'
+            : (await read($, messageFilter)) === 'brief'
+              ? 'all'
+              : 'user'
+      await update($, messageFilter, () => filter)
+      await $.ui.toast(
+        filter === 'user' ? '消息：只看用户' : filter === 'brief' ? '消息：用户与最终回复' : '消息：全部',
+      )
+      return {}
+    }
     // The drawer on or off for this session, wherever it sits, whatever the config has (drawerWanted). A
     // pane waiting undrawn for a wider terminal reads as closed: opened again, asked, it is drawn
     const isShown = (await $.ui.panes()).some(p => p.id === PANE && p.isPlaced)
@@ -1015,6 +1149,7 @@ export const register: Register = (on, options) => {
     }
     quietly(refreshAgents($))
     quietly(refreshPlan($))
+    quietly(refreshMessages($, false, true))
     return result
   })
 
@@ -1370,45 +1505,111 @@ export const register: Register = (on, options) => {
         </Box>,
       )
     }
-    if (issueRow !== null) rows.push(issueRow)
-    for (const { item, view: v } of shown) {
-      rows.push(dockRow(v.label ?? item.label, v))
-      if (v.rows !== undefined) {
-        // An item that lists things takes a row each, under its own. A row that does something is a
-        // button, so the pointer can press it; the pointer over it draws it in the hover colour
-        for (const r of v.rows) {
-          const press = r.action === undefined ? undefined : () => pressPlan($, r.action)
-          // The Box needs a key of its own: a hover is refused outside a keyed Box
-          const key = 'row-' + r.segs.map(g => g.text).join('')
-          rows.push(
-            <Box key={key} flexDirection="row">
-              {label('')}
-              {press === undefined ? (
-                segs(r.segs)
-              ) : (
-                <Button key={key + '-b'} onPress={press} hover={r.hover} plain>
-                  {segs(r.segs)}
-                </Button>
-              )}
-            </Box>,
-          )
-        }
-      } else if (v.below !== undefined) {
+    // The two tabs, under the pet: the figures, or the conversation. The one that is open is
+    // drawn in the accent colour.
+    // Not named view: that is the function that draws an item, imported from items.ts
+    const current = await read($, paneView)
+    const which = await read($, messageFilter)
+    const tab = (name: PaneView, label: string) => (
+      <Button
+        key={'tab-' + name}
+        plain
+        onPress={async () => {
+          await update($, paneView, () => name)
+          if (name === 'messages') await refreshMessages($, true, true)
+          $.ui.invalidate('ui.render')
+        }}
+        hover={{ color: C.blue }}
+      >
+        <Text color={current === name ? C.blue : C.text}>{label}</Text>
+      </Button>
+    )
+    rows.push(
+      <Box key="tabs" flexDirection="row" gap={1}>
+        {tab('overview', OVERVIEW_LABEL)}
+        {tab('messages', MESSAGE_LABEL)}
+      </Box>,
+    )
+    if (current === 'messages') {
+      // The conversation alone: the figures give way to it
+      // Which of the conversation's rows are listed: the switch, right under the tabs
+      const filter = (name: MessageFilter, label: string) => (
+        <Button
+          key={'flt-' + name}
+          plain
+          onPress={async () => {
+            await update($, messageFilter, () => name)
+            $.ui.invalidate('ui.render')
+          }}
+          hover={{ color: C.blue }}
+        >
+          <Text color={which === name ? C.blue : C.surface}>{label}</Text>
+        </Button>
+      )
+      rows.push(
+        <Box key="filters" flexDirection="row" gap={1}>
+          {filter('user', FILTER_LABELS.user)}
+          {filter('brief', FILTER_LABELS.brief)}
+          {filter('all', FILTER_LABELS.all)}
+        </Box>,
+      )
+      const msgs = filteredMessages(await read($, messages), which)
+      for (const m of msgs) {
+        // The mark is three cells either way, so what follows starts at the same column; the text is
+        // cut to the pane's width and not wrapped, so a line never runs under the next one
+        const mark = m.role === '你' ? '>  ' : '>> '
+        const text = truncateCells(m.text, inner - 3)
         rows.push(
-          <Box flexDirection="row">
-            {label('')}
-            {segs(v.below)}
+          <Box key={'msg-' + m.id} flexDirection="row">
+            <Button key={'msg-b-' + m.id} plain onPress={() => jumpToMessage($, m.id)} hover={{ color: C.blue }}>
+              <Text color={m.role === '你' ? C.lavender : C.text} wrap="truncate-end">
+                {mark + text}
+              </Text>
+            </Button>
           </Box>,
         )
       }
-      if (v.resets !== undefined) {
-        rows.push(
-          <Box flexDirection="row">
-            {label('')}
-            <Text color={C.flamingo}>{'resets '}</Text>
-            <Text color={C.text}>{v.resets}</Text>
-          </Box>,
-        )
+    } else {
+      if (issueRow !== null) rows.push(issueRow)
+      for (const { item, view: v } of shown) {
+        rows.push(dockRow(v.label ?? item.label, v))
+        if (v.rows !== undefined) {
+          // An item that lists things takes a row each, under its own. A row that does something is a
+          // button, so the pointer can press it; the pointer over it draws it in the hover colour
+          for (const r of v.rows) {
+            const press = r.action === undefined ? undefined : () => pressPlan($, r.action)
+            // The Box needs a key of its own: a hover is refused outside a keyed Box
+            const key = 'row-' + r.segs.map(g => g.text).join('')
+            rows.push(
+              <Box key={key} flexDirection="row">
+                {label('')}
+                {press === undefined ? (
+                  segs(r.segs)
+                ) : (
+                  <Button key={key + '-b'} onPress={press} hover={r.hover} plain>
+                    {segs(r.segs)}
+                  </Button>
+                )}
+              </Box>,
+            )
+          }
+        } else if (v.below !== undefined) {
+          rows.push(
+            <Box flexDirection="row">
+              {label('')}
+              {segs(v.below)}
+            </Box>,
+          )
+        }
+        if (v.resets !== undefined) {
+          rows.push(
+            <Box flexDirection="row">
+              {label('')}
+              <Text color={C.flamingo}>{'resets '}</Text>
+              <Text color={C.text}>{v.resets}</Text>
+            </Box>,
+          )
+        }
       }
     }
     return (

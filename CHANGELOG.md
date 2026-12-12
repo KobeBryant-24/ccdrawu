@@ -2,6 +2,33 @@
 
 Each release names the version of terminu design (tdp) it follows.
 
+## v1.4.3-cn.23 — tdp v1.3.5
+
+- The message view reads the whole of the session again: `last`, and not a plain read, because the rows carry their id only on a read that names `last`, `after` or `name` — and the id is what the pane points the transcript at.
+- A message's mark is three cells either way, so what follows starts at the same column, and the text is cut to the pane's width rather than wrapped, so a line never runs under the next one.
+
+## v1.4.3-cn.22 — tdp v1.3.5
+
+- The message view lists the whole of the session's conversation, not only the newest sixty rows: it is read whole when the session starts, and what came after the last row since is read on top of it each turn.
+
+## v1.4.3-cn.21 — tdp v1.3.5
+
+- The switch that says how much of the conversation is listed is in the pane now, under the tabs: 仅用户 (the person's alone), 精简 (the person's and the model's last word in each exchange) or 全部. The one that is on is in the accent colour.
+
+## v1.4.3-cn.20 — tdp v1.3.5
+
+- Two tabs under the pet: `总览` (overview), which is where the drawer was, and `消息` (message), the conversation. The open one is in the accent colour, and the drawer opens on the overview.
+- Which of the conversation's rows the message view lists: `user` (the person's alone), `brief` (the person's, and the model's last word in each exchange) or `all`. `message.filter` in config.yaml, which the TUI has a radio for, and `/ccdrawu message [user|brief|all]` for the session.
+
+## v1.4.3-cn.19 — tdp v1.3.5
+
+- The `消息` tab under the pet swaps the pane between the figures and the conversation: the model's, the context's, the quota's and the rest give way to the messages themselves, each on a line of its own, the person's with a `>` and the model's with a `>>`, cut to what the pane is wide. A message points the transcript at its row.
+- The rows are read from the transcript, so the whole conversation is there and not only the rows drawn since a reload.
+
+## v1.4.3-cn.18 — tdp v1.3.5
+
+- A `<message/消息>` tab under the pet: it opens the conversation's messages, and a message in it points the transcript at the row it is, so the drawer is a way back into the conversation. The rows are the ones the transcript draws, noted as it draws them.
+
 ## v1.4.3-cn.17 — tdp v1.3.5
 
 - One row for the quota, where the 5-hour and weekly rows were: every figure that can be asked for is in it now. The coding plan's windows (5 hours, a week, a month) show by default, each with its bar and when it resets; a model's own count, a tool's calls and the last day's usage are folded away under a button that opens them.

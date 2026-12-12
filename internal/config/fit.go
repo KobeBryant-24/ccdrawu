@@ -35,6 +35,7 @@ var readKeys = map[string][]string{
 	"":           {"dock", "inline", "alias", "pet", "bar", "plan", "drawer", "theme", "statusline"},
 	"pet":        {"species", "shell", "monitor"},
 	"plan":       {"shown", "mode"},
+	"message":    {"filter"},
 	"drawer":     {"sidebarOff", "inlineOff", "off"},
 	"theme":      {"base", "background", "before"},
 	"statusline": {"on", "when", "items", "format", "color", "separator", "refresh", "before"},
@@ -191,6 +192,8 @@ func readFit(path string, known []string) (Config, []terminu.Misfit, error) {
 		c.Plan.Shown = shown
 	}
 	f.oneOf(plan, "plan.mode", "mode", &c.Plan.Mode, PlanModes, PlanModes[0])
+	msg := f.object(top, "message")
+	f.oneOf(msg, "message.filter", "filter", &c.Message.Filter, MessageFilters, MessageFilters[1])
 	drawer := f.object(top, "drawer")
 	f.flag(drawer, "drawer.sidebarOff", "sidebarOff", &c.Drawer.SidebarOff)
 	f.flag(drawer, "drawer.inlineOff", "inlineOff", &c.Drawer.InlineOff)

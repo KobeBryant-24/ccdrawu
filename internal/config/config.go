@@ -91,6 +91,7 @@ type Config struct {
 	Pet        Pet        `json:"pet,omitzero"`
 	Bar        string     `json:"bar,omitempty"`
 	Plan       Plan       `json:"plan,omitzero"`
+	Message    Message    `json:"message,omitzero"`
 	Drawer     Drawer     `json:"drawer,omitzero"`
 	Theme      Theme      `json:"theme,omitzero"`
 	Statusline Statusline `json:"statusline,omitzero"`
@@ -106,6 +107,15 @@ type Plan struct {
 
 // PlanModes are the shapes the plan row takes: all the tasks, or only the ones not done yet.
 var PlanModes = []string{"all", "remaining"}
+
+// Message is which of the conversation's rows the message view lists: the person's alone, the
+// person's and the model's last word in each exchange, or every row.
+type Message struct {
+	Filter string `json:"filter,omitempty"`
+}
+
+// MessageFilters are the shapes of the message view, in the order the TUI offers them.
+var MessageFilters = []string{"user", "brief", "all"}
 
 // Drawer is where the drawer shows: beside the transcript unless SidebarOff,
 // above the prompt unless InlineOff. The mod takes it out of a place it is off

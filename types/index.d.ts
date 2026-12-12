@@ -79,6 +79,21 @@ export type PlanInfo = {
 // Which tasks the plan row lists: all of them, or only the ones not done yet
 export type PlanMode = 'all' | 'remaining'
 
+// A row of the conversation, as the transcript draws it: the id it has, who wrote it, and a line of it,
+// so the pane can point the transcript at that row
+export type MessageRow = {
+  id: string
+  role: string
+  text: string
+}
+
+// Which of the conversation's rows the message view lists: the person's alone, the person's and the
+// model's last word in each exchange, or every row
+export type MessageFilter = 'user' | 'brief' | 'all'
+
+// Which of the pane's two views is shown: the figures, or the conversation
+export type PaneView = 'overview' | 'messages'
+
 export type VersionInfo = { current: string; latest?: string }
 
 // permission: the permission mode (auto, plan, ...)
@@ -99,6 +114,7 @@ export type Config = {
   pet?: { species?: string; shell?: string; monitor?: string } // shell and monitor: the toys' looks (hooks/toys.ts), or none
   bar?: string
   plan?: { shown?: boolean; mode?: PlanMode } // shown: the plan row is the sidebar's alone; mode: its shape by default
+  message?: { filter?: MessageFilter } // which of the conversation's rows the message view lists
   drawer?: { sidebarOff: boolean; inlineOff: boolean }
   statusline?: { on: boolean }
 }
@@ -187,6 +203,10 @@ export type CcdrawuState = {
   planMode: PlanMode
   planExpanded: boolean
   quotaExpanded: boolean
+  messages: MessageRow[]
+  messageState: { cursor: string; all: boolean }
+  paneView: PaneView
+  messageFilter: MessageFilter
   compacts: number
   agents: number
   background: Background
@@ -220,6 +240,10 @@ declare module 'claude-code' {
       planMode: CcdrawuState['planMode']
       planExpanded: CcdrawuState['planExpanded']
       quotaExpanded: CcdrawuState['quotaExpanded']
+      messages: CcdrawuState['messages']
+      messageState: CcdrawuState['messageState']
+      paneView: CcdrawuState['paneView']
+      messageFilter: CcdrawuState['messageFilter']
       compacts: CcdrawuState['compacts']
       agents: CcdrawuState['agents']
       background: CcdrawuState['background']

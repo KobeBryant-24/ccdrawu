@@ -8,10 +8,10 @@ import (
 	"slices"
 	"strings"
 
-	tea "github.com/charmbracelet/bubbletea"
 	"github.com/KobeBryant-24/ccdrawu/internal/claude"
 	"github.com/KobeBryant-24/ccdrawu/internal/config"
 	"github.com/KobeBryant-24/ccdrawu/internal/version"
+	tea "github.com/charmbracelet/bubbletea"
 	terminu "github.com/vulcanshen/terminu-go"
 )
 
@@ -166,6 +166,18 @@ func (d *drawer) barField() *terminu.Field {
 		return d.save()
 	}
 	return d.radio(f, func() int { return max(0, slices.Index(config.BarStyles, d.cfg.Bar)) })
+}
+
+// messageFilterField picks which of the conversation's rows the message view lists: the person's
+// alone, the person's and the model's last word in each exchange, or every row.
+func (d *drawer) messageFilterField() *terminu.Field {
+	options := config.MessageFilters
+	f := &terminu.Field{Label: "Messages", Options: options}
+	f.OnChange = func() tea.Cmd {
+		d.cfg.Message.Filter = options[f.Selected]
+		return d.save()
+	}
+	return d.radio(f, func() int { return max(0, slices.Index(options, d.cfg.Message.Filter)) })
 }
 
 // planShownField picks whether the task plan's row shows beside the transcript. The status line

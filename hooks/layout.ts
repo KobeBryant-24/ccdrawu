@@ -207,6 +207,21 @@ export function cellWidth(text: string): number {
   return n
 }
 
+// A text cut to at most cells columns, a Chinese character taking two of them, with an ellipsis when it
+// does not fit whole
+export function truncateCells(text: string, cells: number): string {
+  if (cellWidth(text) <= cells) return text
+  let n = 0
+  let out = ''
+  for (const ch of text) {
+    const w = cellWidth(ch)
+    if (n + w > cells - 1) break
+    n += w
+    out += ch
+  }
+  return out + '…'
+}
+
 export function segWidth(segs: readonly Seg[]): number {
   return segs.reduce((n, s) => n + cellWidth(s.text), 0)
 }

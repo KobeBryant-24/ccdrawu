@@ -7,9 +7,9 @@ import (
 	"strings"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
 	"github.com/KobeBryant-24/ccdrawu/internal/claude"
 	"github.com/KobeBryant-24/ccdrawu/internal/config"
+	tea "github.com/charmbracelet/bubbletea"
 	terminu "github.com/vulcanshen/terminu-go"
 )
 
@@ -58,7 +58,7 @@ var placements = map[string]config.Placement{rowSidebar: config.Dock, rowInline:
 
 const glyphPencil = "\U000F03EB" // nf-md-pencil, the title of the alias input and of the items popup
 
-const petID = "pet" // the pet's id in the catalog (hooks/items.ts)
+const petID = "pet"   // the pet's id in the catalog (hooks/items.ts)
 const planID = "plan" // the task plan's id in the catalog (hooks/items.ts)
 
 type catalogTick struct{}
@@ -103,7 +103,7 @@ func newDrawer(loc config.Locations, run claude.Run) (*drawer, error) {
 	d.background, d.statusOn = d.backgroundField(), d.statusOnField()
 	d.drawerOn = map[string]*terminu.Field{rowSidebar: d.drawerOnField(&d.cfg.Drawer.SidebarOff), rowInline: d.drawerOnField(&d.cfg.Drawer.InlineOff)}
 	d.pages[rowPreferences] = &terminu.Values{Header: [2]string{"Key", "Value"}, Fields: []*terminu.Field{
-		d.aliasField(), d.themeField(), d.background, d.barField(), d.planShownField(), d.planModeField(), d.petField(), d.shellField(), d.monitorField(), d.pluginField(),
+		d.aliasField(), d.themeField(), d.background, d.barField(), d.messageFilterField(), d.planShownField(), d.planModeField(), d.petField(), d.shellField(), d.monitorField(), d.pluginField(),
 	}}
 
 	list := &terminu.List{}
