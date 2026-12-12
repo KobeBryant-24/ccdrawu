@@ -2,133 +2,17 @@
 
 Each release names the version of terminu design (tdp) it follows.
 
-## v1.4.3-cn.34 — tdp v1.3.5
-
-- Changing how much of the conversation is listed goes to the newest of it, as opening the message view does.
-
-## v1.4.3-cn.33 — tdp v1.3.5
-
-- The window keeps room for the buttons at its first and its last row, so the tree is not taller than the pane and the last two rows are not cut off.
-
-## v1.4.3-cn.32 — tdp v1.3.5
-
-- The rows under the window are no longer drawn, only left as space of their height: the tree is as tall as the content is, so the wheel has something to scroll, but a long conversation does not draw a row for every line of it.
-- When there are rows above or below, the first and the last of the window are buttons: back to the top, back to the bottom.
-
-## v1.4.3-cn.31 — tdp v1.3.5
-
-- The drawer draws again: the render was writing the scroll position, and writing a value redraws the pane that reads it, so it redrew and redrew and never settled. The render only reads it now; the scroll hook writes it.
-
-## v1.4.3-cn.30 — tdp v1.3.5
-
-- The pane does not scroll: the window of rows is ours to draw, and the pane stays at the top. So the pet, the tabs and the line between them keep their place, the rows never show through them (no background needed), and the wheel, the arrows, Home and End all work: the pane says it is about to scroll, and the window moves with it.
-
-## v1.4.3-cn.29 — tdp v1.3.5
-
-- The part that stays put is filled with the drawer's own background when the theme names none, so the rows do not show through the pet's gaps.
-- The switch that says how much of the conversation is listed stays put as well, under the tabs.
-- The part that stays put is drawn a column in, like the rows under it.
-
-## v1.4.3-cn.28 — tdp v1.3.5
-
-- The pet, the tabs and the line between them are painted over the rows that scroll under them, not under them.
-- The part that stays put takes the pane's own background, when the theme gives one, so the rows do not show through the pet's gaps.
-
-## v1.4.3-cn.27 — tdp v1.3.5
-
-- The pet, the tabs and the line between them are drawn over the rows now, so the pane scrolls the rows under them and they stay where they are.
-
-## v1.4.3-cn.26 — tdp v1.3.5
-
-- A thin line between the tabs and the rows under them.
-- The message view opens at the newest of the conversation: the pane scrolls to its end.
-- A gap between the rounds in every shape but 仅用户: a round begins with the person's word.
-
-## v1.4.3-cn.23 — tdp v1.3.5
-
-- The message view reads the whole of the session again: `last`, and not a plain read, because the rows carry their id only on a read that names `last`, `after` or `name` — and the id is what the pane points the transcript at.
-- A message's mark is three cells either way, so what follows starts at the same column, and the text is cut to the pane's width rather than wrapped, so a line never runs under the next one.
-
-## v1.4.3-cn.22 — tdp v1.3.5
-
-- The message view lists the whole of the session's conversation, not only the newest sixty rows: it is read whole when the session starts, and what came after the last row since is read on top of it each turn.
-
-## v1.4.3-cn.21 — tdp v1.3.5
-
-- The switch that says how much of the conversation is listed is in the pane now, under the tabs: 仅用户 (the person's alone), 精简 (the person's and the model's last word in each exchange) or 全部. The one that is on is in the accent colour.
-
-## v1.4.3-cn.20 — tdp v1.3.5
-
-- Two tabs under the pet: `总览` (overview), which is where the drawer was, and `消息` (message), the conversation. The open one is in the accent colour, and the drawer opens on the overview.
-- Which of the conversation's rows the message view lists: `user` (the person's alone), `brief` (the person's, and the model's last word in each exchange) or `all`. `message.filter` in config.yaml, which the TUI has a radio for, and `/ccdrawu message [user|brief|all]` for the session.
-
-## v1.4.3-cn.19 — tdp v1.3.5
-
-- The `消息` tab under the pet swaps the pane between the figures and the conversation: the model's, the context's, the quota's and the rest give way to the messages themselves, each on a line of its own, the person's with a `>` and the model's with a `>>`, cut to what the pane is wide. A message points the transcript at its row.
-- The rows are read from the transcript, so the whole conversation is there and not only the rows drawn since a reload.
-
-## v1.4.3-cn.18 — tdp v1.3.5
-
-- A `<message/消息>` tab under the pet: it opens the conversation's messages, and a message in it points the transcript at the row it is, so the drawer is a way back into the conversation. The rows are the ones the transcript draws, noted as it draws them.
-
-## v1.4.3-cn.17 — tdp v1.3.5
-
-- One row for the quota, where the 5-hour and weekly rows were: every figure that can be asked for is in it now. The coding plan's windows (5 hours, a week, a month) show by default, each with its bar and when it resets; a model's own count, a tool's calls and the last day's usage are folded away under a button that opens them.
-
-## v1.4.3-cn.16 — tdp v1.3.5
-
-- Zhipu GLM's last day of use, listed under the month's own quotas: what each model spent in tokens and how many calls it took, and how often each tool was called. A report, not a limit, so it names its window.
-
-## v1.4.3-cn.15 — tdp v1.3.5
-
-- The two quota rows name their window as the provider counts it: MiniMax's second window is 周, Zhipu GLM's is 月. The row's key follows.
-- The provider's other quotas are folded away under the second window until the user opens them: MiniMax's video count (5 / 5 calls in five hours, 35 / 35 in a week), GLM's monthly MCP calls (search-prime, web-reader, zread) and their total.
-
-## v1.4.3-cn.14 — tdp v1.3.5
-
-- Zhipu GLM's Coding Plan quota, beside MiniMax's: the endpoint decides which one to ask. GLM's 5-hour prompt window fills the 5-hour row, and its monthly MCP-tool usage (search, web-reader, zread calls) fills the other one — the row MiniMax fills with its weekly window. The provider's own key and address come from the settings, as MiniMax's do, and a switch of providers mid-session reads the new one's numbers, not the old one's cache.
-
-## v1.4.3-cn.13 — tdp v1.3.5
-
-- The Plan row's own buttons: one switches between every task and the ones not done yet, and the row that says how many are hidden opens them all, with a `[收起]` at the end to fold them again. The pointer over a button draws it in the hover colour. A task is a row of its own, cut to what the pane is wide.
-
-## v1.4.3-cn.9 — tdp v1.3.5
-
-- The task plan's row is the sidebar's alone: the status line cannot show a task list, and the tool brings one of its own, so it never shows above the prompt and never in the status line.
-- `plan.shown` and `plan.mode` in config.yaml, which the TUI's settings page has a switch and a radio for: whether the row shows beside the transcript, and the shape of it by default (all the tasks, only the ones not done yet, or all of them unfolded).
-- `/ccdrawu plan [all|remaining|full]` changes the shape for the session at hand; without an argument it cycles through the three.
-- Each task of the row carries its state before its number: `✓ §34 the task`.
-
-## v1.4.3-cn.8 — tdp v1.3.5
-
-- Each task of the Plan row carries its number, behind a `§`, so it can be told apart from the rest and matched with the task's own id.
-
-## v1.4.3-cn.7 — tdp v1.3.5
-
-- The Plan row lists the tasks still to do first: what is being worked on, then what is waiting, then what is done. Within a group they keep the order they were made in.
-- `/ccdrawu plan` cycles the row between all the tasks (folded past a dozen), the ones not done yet, and all of them unfolded; `/ccdrawu plan more` goes straight to the unfolded one. The row says how many tasks are hidden and how to see them all.
-
-## v1.4.3-cn.6 — tdp v1.3.5
-
-- The Plan row lists the session's tasks, not only how many are done: each takes a row under the bar, with a mark for its state — `✓` done, `◉` in progress, `○` waiting, `■` blocked, `–` skipped — and the one in progress says what it is doing. A task that is done or skipped counts as done, and is dimmed.
-- `/ccdrawu plan` switches the row between all the tasks and only the ones not done yet. The choice is kept between sessions.
-- An item may take rows of its own under it, for one that lists things.
-
-## v1.4.3-cn.5 — tdp v1.3.5
-
-- A new row, Plan: this session's plan of tasks, as Claude Code writes it — one file per task in `<Claude Code's folder>/tasks/<session id>/`, each with its subject, its state and what it says while it is in progress. The row shows how many are done of how many there are, with a bar, and the task in progress under it. A task that is done or skipped counts as done.
-- The mod reads Claude Code's own folder from `CLAUDE_CONFIG_DIR`, so it finds the tasks there and not only in `~/.claude`.
-- The bar's squares are the Unicode block elements rather than the Nerd Font glyphs upstream uses (U+F445 and U+F51D, in the private use area): those two are in no font but a Nerd Font, so in every other terminal — Windows Terminal with Cascadia Code, for one — they came out as empty boxes. U+2588 and U+2591 are standard block elements, in every monospace font, and still tell the filled part of the bar from the empty one.
-
 ## v1.4.3-cn.4 — tdp v1.3.5
 
 The first release of this fork, `KobeBryant-24/ccdrawu`. It carries upstream v1.4.3 and adds:
 
 - A Chinese interface: every row and label in the drawer and the status line is in Chinese. Upstream sizes its columns in characters, which is wrong for CJK text — a Chinese character takes two columns — so the widths are computed in cells here.
-- MiniMax Coding Plan quota: the `Session` (5-hour) and `Weekly` (7-day) rows show MiniMax's Coding Plan limits when `ANTHROPIC_BASE_URL` points at MiniMax. The plugin asks `…/v1/api/openplatform/coding_plan/remains` and fills those two rows with what is used and when they reset. The key and the address come from your settings, or from the plugin's own options (`/plugin configure ccdrawu`).
+- The quota of a coding plan, in one row where the 5-hour and weekly rows were. MiniMax's Coding Plan limits fill the 5-hour row and its weekly window the other one; Zhipu GLM's 5-hour prompt window and its monthly MCP-tool usage (search, web-reader, zread) fill them instead. The endpoint decides which one to ask, and the window names itself as the provider counts it — 周 for MiniMax, 月 for GLM. A model's own count, a tool's calls and the last day's usage are folded away under a button that opens them. The key and the address come from your settings, or from the plugin's own options (`/plugin configure ccdrawu`).
+- The Plan row: this session's plan of tasks, as Claude Code writes it — one file per task in `<Claude Code's folder>/tasks/<session id>/`. It is the sidebar's alone: the status line cannot show a task list, and the tool brings one of its own. The tasks still to do come first — what is being worked on, then what is waiting, then what is done — each with a mark for its state (`✓` done, `◉` in progress, `○` waiting, `■` blocked, `–` skipped) and its number behind a `§`. The one in progress says what it is doing. A task that is done or skipped counts as done. `plan.shown` and `plan.mode` in config.yaml, which the TUI's settings page has a switch and a radio for.
+- A `消息` tab under the pet, beside `总览`: it swaps the drawer between the figures and the conversation. The rows are read from the transcript — the whole of it, not only what was drawn since a reload — and a message points the transcript at its row. How much of it is listed is up to the person: 仅用户 (the person's alone), 精简 (the person's, and the model's last word in each exchange) or 全部. A round begins with the person's word, and the rounds are a line apart.
+- The drawer no longer scrolls as a whole: the pet, the tabs and the line between them keep their place, and the rows under them move. The wheel, the arrows, Home and End all work, and the first and the last of the window are buttons: back to the top, back to the bottom.
 - The Go module path, the release owner and the install scripts point at this fork, and the versions read `1.4.3-cn.N`.
 - The bar's squares are the Unicode block elements (U+2588 and U+2591) rather than the Nerd Font glyphs upstream uses (U+F445 and U+F51D, in the private use area). Those two are in no font but a Nerd Font, so in every other terminal — Windows Terminal with Cascadia Code, for one — they came out as empty boxes. The block elements are in every monospace font, and still tell the filled part of the bar from the empty one.
-- A fix the upstream test needed on Windows: the paths it compares were the raw ones, while the code shortens the home folder to `~`, which on Windows happens for the temporary folder too.
 
 ## v1.4.3 — tdp v1.3.5
 
