@@ -2,6 +2,17 @@
 
 Each release names the version of terminu design (tdp) it follows.
 
+## v1.4.3-cn.13 — tdp v1.3.5
+
+- The Plan row's own buttons: one switches between every task and the ones not done yet, and the row that says how many are hidden opens them all, with a `[收起]` at the end to fold them again. The pointer over a button draws it in the hover colour. A task is a row of its own, cut to what the pane is wide.
+
+## v1.4.3-cn.9 — tdp v1.3.5
+
+- The task plan's row is the sidebar's alone: the status line cannot show a task list, and the tool brings one of its own, so it never shows above the prompt and never in the status line.
+- `plan.shown` and `plan.mode` in config.yaml, which the TUI's settings page has a switch and a radio for: whether the row shows beside the transcript, and the shape of it by default (all the tasks, only the ones not done yet, or all of them unfolded).
+- `/ccdrawu plan [all|remaining|full]` changes the shape for the session at hand; without an argument it cycles through the three.
+- Each task of the row carries its state before its number: `✓ §34 the task`.
+
 ## v1.4.3-cn.8 — tdp v1.3.5
 
 - Each task of the Plan row carries its number, behind a `§`, so it can be told apart from the rest and matched with the task's own id.

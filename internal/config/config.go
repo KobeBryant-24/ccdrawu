@@ -90,10 +90,22 @@ type Config struct {
 	Alias      string     `json:"alias,omitempty"`
 	Pet        Pet        `json:"pet,omitzero"`
 	Bar        string     `json:"bar,omitempty"`
+	Plan       Plan       `json:"plan,omitzero"`
 	Drawer     Drawer     `json:"drawer,omitzero"`
 	Theme      Theme      `json:"theme,omitzero"`
 	Statusline Statusline `json:"statusline,omitzero"`
 }
+
+// Plan is the task plan's row: whether it shows beside the transcript, and the shape of it by
+// default. The status line cannot show a task list, and the tool brings one of its own, so the row
+// is the sidebar's alone. A session changes the shape for itself with /ccdrawu plan <action>.
+type Plan struct {
+	Shown *bool  `json:"shown,omitempty"`
+	Mode  string `json:"mode,omitempty"`
+}
+
+// PlanModes are the shapes the plan row takes: all the tasks, or only the ones not done yet.
+var PlanModes = []string{"all", "remaining"}
 
 // Drawer is where the drawer shows: beside the transcript unless SidebarOff,
 // above the prompt unless InlineOff. The mod takes it out of a place it is off

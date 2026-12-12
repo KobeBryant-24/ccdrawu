@@ -59,6 +59,7 @@ var placements = map[string]config.Placement{rowSidebar: config.Dock, rowInline:
 const glyphPencil = "\U000F03EB" // nf-md-pencil, the title of the alias input and of the items popup
 
 const petID = "pet" // the pet's id in the catalog (hooks/items.ts)
+const planID = "plan" // the task plan's id in the catalog (hooks/items.ts)
 
 type catalogTick struct{}
 
@@ -102,7 +103,7 @@ func newDrawer(loc config.Locations, run claude.Run) (*drawer, error) {
 	d.background, d.statusOn = d.backgroundField(), d.statusOnField()
 	d.drawerOn = map[string]*terminu.Field{rowSidebar: d.drawerOnField(&d.cfg.Drawer.SidebarOff), rowInline: d.drawerOnField(&d.cfg.Drawer.InlineOff)}
 	d.pages[rowPreferences] = &terminu.Values{Header: [2]string{"Key", "Value"}, Fields: []*terminu.Field{
-		d.aliasField(), d.themeField(), d.background, d.barField(), d.petField(), d.shellField(), d.monitorField(), d.pluginField(),
+		d.aliasField(), d.themeField(), d.background, d.barField(), d.planShownField(), d.planModeField(), d.petField(), d.shellField(), d.monitorField(), d.pluginField(),
 	}}
 
 	list := &terminu.List{}
@@ -531,10 +532,15 @@ func (d *drawer) pick(id string) tea.Cmd {
 // choices is what the checkbox popup offers for p: every item, but the pet in
 // the statusline, a row of text it has no room in.
 func (d *drawer) choices(p config.Placement) []config.Item {
-	if p != config.Status {
-		return d.cat.Items
+	switch p {
+	case config.Status:
+		return slices.DeleteFunc(slices.Clone(d.cat.Items), func(it config.Item) bool { return it.ID == petID })
+	case config.Inline:
+		// The plan row is the sidebar's alone: the status line cannot show a task list, and the
+		// tool brings one of its own
+		return slices.DeleteFunc(slices.Clone(d.cat.Items), func(it config.Item) bool { return it.ID == planID })
 	}
-	return slices.DeleteFunc(slices.Clone(d.cat.Items), func(it config.Item) bool { return it.ID == petID })
+	return d.cat.Items
 }
 
 // aliasField is the alias row: one more name for /ccdrawu, set in an input

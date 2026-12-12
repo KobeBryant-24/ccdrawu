@@ -131,15 +131,29 @@ export function parseConfig(text: string, json = false): Config | undefined {
   if (typeof statusline === 'object' && statusline !== null) {
     config.statusline = { on: (statusline as Record<string, unknown>).on === true }
   }
+  const plan = (raw as Record<string, unknown>).plan
+  if (typeof plan === 'object' && plan !== null) {
+    const p = plan as Record<string, unknown>
+    config.plan = {}
+    if (typeof p.shown === 'boolean') config.plan.shown = p.shown
+    if (p.mode === 'all' || p.mode === 'remaining') config.plan.mode = p.mode
+  }
   return config
 }
 
 // In the order the config lists them (set in ccdrawu), the ones the catalog knows, each once; a placement
-// the config leaves out takes the catalog's defaults, in its order
+// the config leaves out takes the catalog's defaults, in its order.
+// The plan row is the sidebar's alone: the status line cannot show a task list, and the tool brings
+// one of its own. It shows there unless the config turns it off.
 export function enabledItems(config: Config, placement: Placement): Item[] {
   const ids = config[placement]
-  if (ids === undefined) return ITEMS.filter(item => item[placement])
-  return [...new Set(ids)].flatMap(id => ITEMS.find(item => item.id === id) ?? [])
+  const items =
+    ids === undefined
+      ? ITEMS.filter(item => item[placement])
+      : [...new Set(ids)].flatMap(id => ITEMS.find(item => item.id === id) ?? [])
+  if (placement !== 'dock') return items.filter(item => item.id !== 'plan')
+  if (config.plan?.shown === false) return items.filter(item => item.id !== 'plan')
+  return items
 }
 
 // Whether the config lets the drawer show beside the transcript (dock) or above the prompt (inline)

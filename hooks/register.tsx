@@ -64,7 +64,7 @@ import {
   usageColor,
   type TaskFile,
 } from './format'
-import { C, ITEMS, view, type Seg, type Snapshot, type View } from './items'
+import { C, ITEMS, view, type PlanAction, type Seg, type Snapshot, type View } from './items'
 import {
   cellWidth,
   chunk,
@@ -102,10 +102,11 @@ const sessionInfo = atom({ plugin: 'ccdrawu', key: 'session' } as const, {} as S
 const service = atom({ plugin: 'ccdrawu', key: 'status' } as const, null as ServiceStatus | null)
 const skills = atom({ plugin: 'ccdrawu', key: 'skills' } as const, { count: 0 } as SkillsInfo)
 const plan = atom({ plugin: 'ccdrawu', key: 'plan' } as const, null as PlanInfo | null)
-// Which tasks the plan row lists: all of them, or only the ones not done yet. Kept between sessions in
-// the plugin's own store, so the choice is still there in the next one
+// Which tasks the plan row lists: all of them, only the ones not done yet, or all of them unfolded.
+// The config's default, which a session changes for itself with /ccdrawu plan <action>
 const planMode = atom({ plugin: 'ccdrawu', key: 'planMode' } as const, 'all' as PlanMode)
-const PLAN_MODE_KEY = 'plan-mode'
+// Whether the plan's tasks are all shown or folded past a dozen, and which task's description is open
+const planExpanded = atom({ plugin: 'ccdrawu', key: 'planExpanded' } as const, false)
 const compacts = atom({ plugin: 'ccdrawu', key: 'compacts' } as const, 0)
 const agents = atom({ plugin: 'ccdrawu', key: 'agents' } as const, 0)
 const background = atom({ plugin: 'ccdrawu', key: 'background' } as const, {} as Background)
@@ -532,22 +533,37 @@ async function refreshAgents($: Engine) {
   await update($, kits, ks => kitsFor(ks, ids, species, coat, Math.random))
 }
 
-// The mode the user last chose, kept between sessions in the plugin's own store. A store that cannot
-// be read or written leaves the choice for this session alone.
-async function storedPlanMode($: Engine): Promise<PlanMode | undefined> {
-  try {
-    const v = await $.store.get(PLAN_MODE_KEY)
-    return v === 'all' || v === 'remaining' || v === 'full' ? v : undefined
-  } catch {
-    return undefined
-  }
+// The shape of the plan row: the config's default, which the user may change in the TUI, and which a
+// session changes for itself with /ccdrawu plan <action>
+function nextPlanMode(current: PlanMode, asked: string): PlanMode {
+  if (asked === 'all' || asked === 'remaining') return asked
+  return current === 'all' ? 'remaining' : 'all'
 }
 
-async function keepPlanMode($: Engine, mode: PlanMode): Promise<void> {
-  try {
-    await $.store.set(PLAN_MODE_KEY, mode)
-  } catch {
-    // the choice still holds for this session
+function planModeText(mode: PlanMode): string {
+  return mode === 'all' ? '计划：显示全部任务' : '计划：只看未完成与进行中'
+}
+
+// What a row of the plan does when it is pressed. The state changes, and the surface is asked to
+// draw again: nothing else would
+async function pressPlan($: Engine, action: PlanAction): Promise<void> {
+  await pressPlanState($, action)
+  $.ui.invalidate('ui.render')
+}
+
+async function pressPlanState($: Engine, action: PlanAction): Promise<void> {
+  switch (action.kind) {
+    case 'mode': {
+      const current = await read($, planMode)
+      await update($, planMode, () => (current === 'all' ? 'remaining' : 'all'))
+      return
+    }
+    case 'expand':
+      await update($, planExpanded, () => true)
+      return
+    case 'collapse':
+      await update($, planExpanded, () => false)
+      return
   }
 }
 
@@ -605,6 +621,7 @@ async function readSnapshot($: Engine): Promise<Snapshot> {
     skills: await read($, skills),
     plan: await read($, plan),
     planMode: await read($, planMode),
+    planExpanded: await read($, planExpanded),
     compacts: await read($, compacts),
     agents: await read($, agents),
     background: await read($, background),
@@ -661,9 +678,10 @@ async function startSession($: Engine) {
   configStamp = undefined
   statusWasShown = false
   await refreshConfig($).catch(() => undefined)
-  // Which tasks the plan row lists: the choice is the user's, kept between sessions
-  const storedMode = await storedPlanMode($)
-  if (storedMode !== undefined) await update($, planMode, () => storedMode)
+  // The shape of the plan row: the config's default. A session changes it for itself with
+  // /ccdrawu plan <action>
+  const conf = await read($, config)
+  await update($, planMode, () => conf.plan?.mode ?? 'all')
   quietly(refreshUsage($))
   quietly(refreshModelName($))
   quietly(refreshGit($))
@@ -718,28 +736,26 @@ export const register: Register = (on, options) => {
   // Every slash command passes through here, so a failure must leave other commands alone
   on('command.run', async ($, e, next) => {
     if (!commands.has(e.command)) return next(e)
-    // /ccdrawu pat pats the pet, /ccdrawu ball throws it a ball, /ccdrawu plan switches the plan row
-    // between all the tasks and the ones not done yet; anything else opens or closes the drawer
+    // /ccdrawu pat pats the pet, /ccdrawu ball throws it a ball, /ccdrawu plan [all|remaining|full]
+    // switches the plan row for this session; anything else opens or closes the drawer
     const word = e.args.trim().toLowerCase()
     if (word === 'pat' || word === 'ball') {
       await petHears($, word)
       return {}
     }
-    if (word === 'plan' || word === 'plan more') {
+    if (word === 'plan' || word.startsWith('plan ')) {
       // Not named next: the hook's own next is the continuation, and a binding of that name
       // inside it shadows it, which the host refuses to load the module for
-      const current = await read($, planMode)
-      const mode: PlanMode =
-        word === 'plan more' ? 'full' : current === 'all' ? 'remaining' : current === 'remaining' ? 'full' : 'all'
-      await update($, planMode, () => mode)
-      await keepPlanMode($, mode)
-      await $.ui.toast(
-        mode === 'all'
-          ? '计划：显示全部任务'
-          : mode === 'remaining'
-            ? '计划：只看未完成与进行中'
-            : '计划：显示全部，不折叠',
-      )
+      const asked = word.slice(4).trim()
+      if (asked === 'expand') {
+        await update($, planExpanded, () => true)
+      } else if (asked === 'collapse') {
+        await update($, planExpanded, () => false)
+      } else {
+        const mode = nextPlanMode(await read($, planMode), asked)
+        await update($, planMode, () => mode)
+        await $.ui.toast(planModeText(mode))
+      }
       return {}
     }
     // The drawer on or off for this session, wherever it sits, whatever the config has (drawerWanted). A
@@ -881,7 +897,7 @@ export const register: Register = (on, options) => {
   }).catch(($, e, next) => next(e))
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
-    const { Box, Text } = $.ui.resolve(e)
+    const { Box, Text, Button } = $.ui.resolve(e)
     // Leave out the paddingX on either side, or a row runs past the width and wraps
     const inner = Math.max(22, e.props.bodyColumns - 2)
     // The desktop app's widget, a pane the person minimized, read at a glance, is drawn as above the
@@ -917,7 +933,7 @@ export const register: Register = (on, options) => {
     // No Fragments here: this surface lays a Fragment out as a column, so siblings go in a row Box
     const segs = (list: readonly Seg[]) =>
       list.map(g => (
-        <Text color={g.color} bold={g.bold === true}>
+        <Text color={g.color} bold={g.bold === true} wrap={g.wrap}>
           {g.text}
         </Text>
       ))
@@ -1155,12 +1171,22 @@ export const register: Register = (on, options) => {
     for (const { item, view: v } of shown) {
       rows.push(dockRow(item.label, v))
       if (v.rows !== undefined) {
-        // An item that lists things takes a row each, under its own
+        // An item that lists things takes a row each, under its own. A row that does something is a
+        // button, so the pointer can press it; the pointer over it draws it in the hover colour
         for (const r of v.rows) {
+          const press = r.action === undefined ? undefined : () => pressPlan($, r.action)
+          // The Box needs a key of its own: a hover is refused outside a keyed Box
+          const key = 'row-' + r.segs.map(g => g.text).join('')
           rows.push(
-            <Box flexDirection="row">
+            <Box key={key} flexDirection="row">
               {label('')}
-              {segs(r)}
+              {press === undefined ? (
+                segs(r.segs)
+              ) : (
+                <Button key={key + '-b'} onPress={press} hover={r.hover} plain>
+                  {segs(r.segs)}
+                </Button>
+              )}
             </Box>,
           )
         }

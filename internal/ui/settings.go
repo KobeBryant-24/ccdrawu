@@ -168,6 +168,36 @@ func (d *drawer) barField() *terminu.Field {
 	return d.radio(f, func() int { return max(0, slices.Index(config.BarStyles, d.cfg.Bar)) })
 }
 
+// planShownField picks whether the task plan's row shows beside the transcript. The status line
+// cannot show a task list, and the tool brings one of its own, so the row is the sidebar's alone.
+func (d *drawer) planShownField() *terminu.Field {
+	options := []string{"on", "off"}
+	f := &terminu.Field{Label: "Plan", Options: options}
+	f.OnChange = func() tea.Cmd {
+		on := options[f.Selected] == "on"
+		d.cfg.Plan.Shown = &on
+		return d.save()
+	}
+	return d.radio(f, func() int {
+		if d.cfg.Plan.Shown == nil || *d.cfg.Plan.Shown {
+			return 0
+		}
+		return 1
+	})
+}
+
+// planModeField picks the shape of the plan row by default: all the tasks, only the ones not done
+// yet, or all of them unfolded. A session changes it for itself with /ccdrawu plan <action>.
+func (d *drawer) planModeField() *terminu.Field {
+	options := config.PlanModes
+	f := &terminu.Field{Label: "Plan mode", Options: options}
+	f.OnChange = func() tea.Cmd {
+		d.cfg.Plan.Mode = options[f.Selected]
+		return d.save()
+	}
+	return d.radio(f, func() int { return max(0, slices.Index(options, d.cfg.Plan.Mode)) })
+}
+
 // petField picks the animal the drawer's pet is, drawn in place; open sessions
 // draw the new one within a second.
 func (d *drawer) petField() *terminu.Field {

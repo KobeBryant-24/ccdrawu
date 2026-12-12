@@ -79,6 +79,7 @@ export type Snapshot = {
   skills: SkillsInfo
   plan: PlanInfo | null
   planMode: PlanMode
+  planExpanded: boolean
   compacts: number
   agents: number
   background: Background // by type, as of Claude's last reply
@@ -88,13 +89,32 @@ export type Snapshot = {
   now: number
 }
 
-export type Seg = { text: string; color: string; bold?: boolean }
+export type Seg = { text: string; color: string; bold?: boolean; wrap?: 'truncate-end' | 'truncate-start' }
+
+// What a row of an item's own does when it is pressed. The mod's own layer turns it into a button;
+// this stays a plain tag, so the item's own code touches no engine
+export type PlanAction =
+  | { kind: 'mode' } // switch between all the tasks and the ones not done yet
+  | { kind: 'expand' } // show every task
+  | { kind: 'collapse' } // fold them again
+
+// A row of an item's own: the text in it, and what it does when it is pressed
+export type Row = { segs: Seg[]; action?: PlanAction; hover?: Hover }
+
+// What a row looks like while the pointer is over it: the surface's own style overrides. The
+// surface applies them to the nearest keyed Box, so a row that has one is what lights up
+export type Hover = {
+  color?: string
+  backgroundColor?: string
+  dimColor?: boolean
+  bold?: boolean
+}
 
 // What an item shows. Beside the transcript a meter draws a bar, `resets` and `below` take a row of
 // their own (so a long value wraps whole) and `cutStart` keeps the end of a value too long for the row;
 // `rows` are rows of their own under it, for an item that lists things; above the prompt all is text
 // on one row
-export type View = { value: Seg[]; meter?: number; resets?: string; below?: Seg[]; rows?: Seg[][]; cutStart?: boolean }
+export type View = { value: Seg[]; meter?: number; resets?: string; below?: Seg[]; rows?: Row[]; cutStart?: boolean }
 
 // What an item shows before it has a value, or where it has none: its row is there all the same, so the
 // rows after it do not move when the value comes
@@ -119,19 +139,21 @@ export function view(id: string, s: Snapshot): View | undefined {
 // How many tasks the plan row lists, so it does not fill the pane past what fits
 const PLAN_MAX_ROWS = 12
 
-// A task's row: its number, then its mark, then what it says while it is in progress, else its subject.
-// A task that is done or skipped is dimmed; one in progress says what it is doing.
-function planRow(t: PlanTask): Seg[] {
+// A task's row: its mark, then its number, then what it says while it is in progress, else its
+// subject. A task that is done or skipped is dimmed; one in progress says what it is doing.
+function planRow(t: PlanTask): Row {
   const mark = PLAN_MARKS[t.status] ?? PLAN_MARKS.pending
   const dim = t.status === 'completed' || t.status === 'skipped'
   const markColor =
     t.status === 'completed' ? C.green : t.status === 'in_progress' ? C.blue : t.status === 'blocked' ? C.peach : C.surface
   const text = t.status === 'in_progress' ? (t.activeForm ?? t.subject) : t.subject
-  return [
-    { text: `§${t.id} `, color: C.surface },
-    { text: `${mark} `, color: markColor },
-    { text, color: dim ? C.surface : C.text },
-  ]
+  return {
+    segs: [
+      { text: `${mark} `, color: markColor },
+      { text: `§${t.id} `, color: C.surface },
+      { text, color: dim ? C.surface : C.text, wrap: 'truncate-end' },
+    ],
+  }
 }
 
 // What an item holds, or undefined while it holds nothing
@@ -170,15 +192,32 @@ function held(id: string, s: Snapshot): View | undefined {
       const p = s.plan
       if (p === null) return undefined
       const percent = p.total === 0 ? 0 : (p.done / p.total) * 100
-      // Only the ones not done yet, or all of them; unfolded when the mode says so
+      // Only the ones not done yet, or all of them
       const todo = p.tasks.filter(t => t.status !== 'completed' && t.status !== 'skipped')
       const listed = s.planMode === 'remaining' ? todo : p.tasks
-      const shown = s.planMode === 'full' ? listed : listed.slice(0, PLAN_MAX_ROWS)
-      const rows = shown.map(planRow)
-      if (listed.length > shown.length) {
-        rows.push([
-          { text: `…还有 ${listed.length - shown.length} 条 · /ccdrawu plan more`, color: C.surface },
-        ])
+      const folded = listed.length > PLAN_MAX_ROWS
+      const shown = s.planExpanded || !folded ? listed : listed.slice(0, PLAN_MAX_ROWS)
+      const rows: Row[] = []
+      // One button for the two shapes: every task, or only the ones not done yet
+      rows.push({
+        segs: [{ text: s.planMode === 'remaining' ? '[未完成]' : '[全部]', color: C.lavender }],
+        action: { kind: 'mode' },
+        hover: { color: C.blue },
+      })
+      // The tasks, one row each. A task is not pressed: its description is a paragraph, and a row
+      // that holds one takes the rows under it out of place
+      for (const t of shown) {
+        rows.push(planRow(t))
+      }
+      // Folded: a button to show them all, and one to fold them again
+      if (folded && !s.planExpanded) {
+        rows.push({
+          segs: [{ text: `…还有 ${listed.length - shown.length} 条 · [展开]`, color: C.surface }],
+          action: { kind: 'expand' },
+          hover: { color: C.blue },
+        })
+      } else if (folded && s.planExpanded) {
+        rows.push({ segs: [{ text: '[收起]', color: C.surface }], action: { kind: 'collapse' }, hover: { color: C.blue } })
       }
       return {
         value: [{ text: `${p.done}/${p.total}`, color: usageColor(percent) }],

@@ -32,8 +32,9 @@ var hexColor = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 // readKeys are the keys ccdrawu reads, at the top ("") and in the mappings
 // under it; the plugin reads none other (hooks/layout.ts).
 var readKeys = map[string][]string{
-	"":           {"dock", "inline", "alias", "pet", "bar", "drawer", "theme", "statusline"},
+	"":           {"dock", "inline", "alias", "pet", "bar", "plan", "drawer", "theme", "statusline"},
 	"pet":        {"species", "shell", "monitor"},
+	"plan":       {"shown", "mode"},
 	"drawer":     {"sidebarOff", "inlineOff", "off"},
 	"theme":      {"base", "background", "before"},
 	"statusline": {"on", "when", "items", "format", "color", "separator", "refresh", "before"},
@@ -183,6 +184,13 @@ func readFit(path string, known []string) (Config, []terminu.Misfit, error) {
 	f.oneOf(pet, "pet.shell", "shell", &c.Pet.Shell, PetShells, PetShells[0])
 	f.oneOf(pet, "pet.monitor", "monitor", &c.Pet.Monitor, PetMonitors, PetMonitors[0])
 	f.oneOf(top, "bar", "bar", &c.Bar, BarStyles, BarStyles[0])
+	plan := f.object(top, "plan")
+	// A pointer, so a plan.shown that is not there stays not set: the row shows unless it is off
+	var shown *bool
+	if f.value(plan, "plan.shown", "shown", &shown, "true") {
+		c.Plan.Shown = shown
+	}
+	f.oneOf(plan, "plan.mode", "mode", &c.Plan.Mode, PlanModes, PlanModes[0])
 	drawer := f.object(top, "drawer")
 	f.flag(drawer, "drawer.sidebarOff", "sidebarOff", &c.Drawer.SidebarOff)
 	f.flag(drawer, "drawer.inlineOff", "inlineOff", &c.Drawer.InlineOff)

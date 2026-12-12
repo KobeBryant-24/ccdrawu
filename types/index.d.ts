@@ -65,9 +65,8 @@ export type PlanInfo = {
   tasks: PlanTask[]
 }
 
-// Which tasks the plan row lists: all of them (folded past a dozen), only the ones not done yet, or
-// all of them unfolded
-export type PlanMode = 'all' | 'remaining' | 'full'
+// Which tasks the plan row lists: all of them, or only the ones not done yet
+export type PlanMode = 'all' | 'remaining'
 
 export type VersionInfo = { current: string; latest?: string }
 
@@ -88,6 +87,7 @@ export type Config = {
   alias?: string
   pet?: { species?: string; shell?: string; monitor?: string } // shell and monitor: the toys' looks (hooks/toys.ts), or none
   bar?: string
+  plan?: { shown?: boolean; mode?: PlanMode } // shown: the plan row is the sidebar's alone; mode: its shape by default
   drawer?: { sidebarOff: boolean; inlineOff: boolean }
   statusline?: { on: boolean }
 }
@@ -174,6 +174,7 @@ export type CcdrawuState = {
   skills: SkillsInfo
   plan: PlanInfo | null
   planMode: PlanMode
+  planExpanded: boolean
   compacts: number
   agents: number
   background: Background
@@ -205,6 +206,7 @@ declare module 'claude-code' {
       skills: CcdrawuState['skills']
       plan: CcdrawuState['plan']
       planMode: CcdrawuState['planMode']
+      planExpanded: CcdrawuState['planExpanded']
       compacts: CcdrawuState['compacts']
       agents: CcdrawuState['agents']
       background: CcdrawuState['background']
