@@ -205,6 +205,7 @@ export type CcdrawuState = {
   quotaExpanded: boolean
   messages: MessageRow[]
   messageState: { cursor: string; all: boolean }
+  paneOffset: number
   paneView: PaneView
   messageFilter: MessageFilter
   compacts: number
@@ -242,6 +243,7 @@ declare module 'claude-code' {
       quotaExpanded: CcdrawuState['quotaExpanded']
       messages: CcdrawuState['messages']
       messageState: CcdrawuState['messageState']
+      paneOffset: CcdrawuState['paneOffset']
       paneView: CcdrawuState['paneView']
       messageFilter: CcdrawuState['messageFilter']
       compacts: CcdrawuState['compacts']

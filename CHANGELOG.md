@@ -2,6 +2,48 @@
 
 Each release names the version of terminu design (tdp) it follows.
 
+## v1.4.3-cn.34 — tdp v1.3.5
+
+- Changing how much of the conversation is listed goes to the newest of it, as opening the message view does.
+
+## v1.4.3-cn.33 — tdp v1.3.5
+
+- The window keeps room for the buttons at its first and its last row, so the tree is not taller than the pane and the last two rows are not cut off.
+
+## v1.4.3-cn.32 — tdp v1.3.5
+
+- The rows under the window are no longer drawn, only left as space of their height: the tree is as tall as the content is, so the wheel has something to scroll, but a long conversation does not draw a row for every line of it.
+- When there are rows above or below, the first and the last of the window are buttons: back to the top, back to the bottom.
+
+## v1.4.3-cn.31 — tdp v1.3.5
+
+- The drawer draws again: the render was writing the scroll position, and writing a value redraws the pane that reads it, so it redrew and redrew and never settled. The render only reads it now; the scroll hook writes it.
+
+## v1.4.3-cn.30 — tdp v1.3.5
+
+- The pane does not scroll: the window of rows is ours to draw, and the pane stays at the top. So the pet, the tabs and the line between them keep their place, the rows never show through them (no background needed), and the wheel, the arrows, Home and End all work: the pane says it is about to scroll, and the window moves with it.
+
+## v1.4.3-cn.29 — tdp v1.3.5
+
+- The part that stays put is filled with the drawer's own background when the theme names none, so the rows do not show through the pet's gaps.
+- The switch that says how much of the conversation is listed stays put as well, under the tabs.
+- The part that stays put is drawn a column in, like the rows under it.
+
+## v1.4.3-cn.28 — tdp v1.3.5
+
+- The pet, the tabs and the line between them are painted over the rows that scroll under them, not under them.
+- The part that stays put takes the pane's own background, when the theme gives one, so the rows do not show through the pet's gaps.
+
+## v1.4.3-cn.27 — tdp v1.3.5
+
+- The pet, the tabs and the line between them are drawn over the rows now, so the pane scrolls the rows under them and they stay where they are.
+
+## v1.4.3-cn.26 — tdp v1.3.5
+
+- A thin line between the tabs and the rows under them.
+- The message view opens at the newest of the conversation: the pane scrolls to its end.
+- A gap between the rounds in every shape but 仅用户: a round begins with the person's word.
+
 ## v1.4.3-cn.23 — tdp v1.3.5
 
 - The message view reads the whole of the session again: `last`, and not a plain read, because the rows carry their id only on a read that names `last`, `after` or `name` — and the id is what the pane points the transcript at.

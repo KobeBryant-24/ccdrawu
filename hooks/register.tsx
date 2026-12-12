@@ -124,6 +124,15 @@ const paneView = atom({ plugin: 'ccdrawu', key: 'paneView' } as const, 'overview
 const messageState = atom({ plugin: 'ccdrawu', key: 'messageState' } as const, { cursor: '', all: false })
 // Which of the conversation's rows are listed
 const messageFilter = atom({ plugin: 'ccdrawu', key: 'messageFilter' } as const, 'brief' as MessageFilter)
+// Which row of the content the window starts at (-1 for the last of them). The pane itself does not
+// scroll: we draw the window and the pane stays at the top, so the pet and the tabs keep their place
+// and the rows below them never show through them
+const paneOffset = atom({ plugin: 'ccdrawu', key: 'paneOffset' } as const, 0)
+// How many rows the window shows, and how many rows there are: the render works them out and the
+// scroll hook uses them. Plain variables, not a state value: a redraw must not set them, or the
+// pane would redraw again and again
+let paneHeight = 10
+let paneTotal = 0
 
 // The words on the two tabs. English is "overview" and "message"; the fork's interface is Chinese,
 // and this is the one place that says so (the i18n task is #1)
@@ -190,16 +199,26 @@ async function refreshMessages($: Engine, said = false, incremental = false): Pr
 // The rows the message view lists, by the filter: the person's alone, the person's and the model's
 // last word in each exchange, or every row
 function filteredMessages(rows: readonly MessageRow[], filter: MessageFilter): MessageRow[] {
-  if (filter === 'all') return [...rows]
+  if (filter === 'all') {
+    // A round begins with the person's word: a gap between the rounds, so one is told from the next
+    const out: (MessageRow | null)[] = []
+    for (const r of rows) {
+      if (r.role === '你' && out.length > 0) out.push(null)
+      out.push(r)
+    }
+    return out
+  }
   if (filter === 'user') return rows.filter(r => r.role === '你')
   // 精简：每一轮留用户那句，和模型这一轮的最后一句
-  const out: MessageRow[] = []
+  const out: (MessageRow | null)[] = []
   let i = 0
   while (i < rows.length) {
     if (rows[i].role !== '你') {
       i += 1
       continue
     }
+    // A gap between the rounds, so one is told from the next
+    if (out.length > 0) out.push(null)
     out.push(rows[i])
     let j = i + 1
     while (j < rows.length && rows[j].role === 'AI') j += 1
@@ -1105,6 +1124,18 @@ export const register: Register = (on, options) => {
   }).catch(($, e, next) => (commands.has(e.command) ? {} : next(e)))
 
   // Usage, context and cost changed (after each turn, or a rate limit moved)
+  // The pane is about to scroll: the wheel, the arrows, Home and End. We move the window ourselves
+  // and keep the pane at the top, so the pet and the tabs keep their place
+  on('ui.scroll', { component: 'Pane', requestId: PANE }, async ($, e, next) => {
+    if (e.origin.kind !== 'person') return next(e)
+    const asked = await read($, paneOffset)
+    const last = Math.max(0, paneTotal - paneHeight)
+    // Writing the offset redraws the pane: the window we draw is what moves
+    await update($, paneOffset, () => Math.max(0, Math.min(asked + e.by, last)))
+    // The pane stays at the top
+    return next({ ...e, offset: 0 })
+  })
+
   on('session.measure', async ($, e, next) => {
     const result = await next(e)
     quietly(refreshUsage($))
@@ -1365,11 +1396,13 @@ export const register: Register = (on, options) => {
         <Text color={C.blue}>{padEndCells(text, keyWidth)}</Text>
       </Box>
     )
-    const dockRow = (key: string, v: View) => {
+    // The key matters: the rows are drawn as an array, and an element of an array without one is
+    // refused, and a refused element takes the whole drawing with it
+    const dockRow = (key: string, v: View, id: string) => {
       if (v.meter !== undefined) {
         const b = bar(v.meter, barWidth, conf.bar)
         return (
-          <Box flexDirection="row">
+          <Box key={id} flexDirection="row">
             {label(key)}
             <Text color={usageColor(v.meter)}>{b.filled}</Text>
             <Text color={C.surface}>{b.empty}</Text>
@@ -1378,7 +1411,7 @@ export const register: Register = (on, options) => {
         )
       }
       return (
-        <Box flexDirection="row">
+        <Box key={id} flexDirection="row">
           {label(key)}
           {v.cutStart ? (
             <Text color={C.text} wrap="truncate-start">
@@ -1391,6 +1424,9 @@ export const register: Register = (on, options) => {
       )
     }
 
+    // The pet, the tabs and the line between them stay where they are; the rows under them are what
+    // scrolls, and the pane scrolls as a whole, so the window of them is ours to keep
+    const fixed = []
     const rows = []
     // Read here, not above the prompt, where no kit, toy or box is drawn: a kit's step redraws only the
     // sidebar
@@ -1422,7 +1458,7 @@ export const register: Register = (on, options) => {
     // over the width there is
     if (hasPet) {
       walkColumns = inner
-      rows.push(
+      fixed.push(
         <Box flexDirection="row" height={1} flexShrink={0}>
           {p.line === undefined ? null : <Text color={C.text}>{p.line.slice(0, inner)}</Text>}
         </Box>,
@@ -1517,6 +1553,8 @@ export const register: Register = (on, options) => {
         onPress={async () => {
           await update($, paneView, () => name)
           if (name === 'messages') await refreshMessages($, true, true)
+          // The message view opens at the newest of them
+          if (name === 'messages') await update($, paneOffset, () => -1)
           $.ui.invalidate('ui.render')
         }}
         hover={{ color: C.blue }}
@@ -1524,10 +1562,13 @@ export const register: Register = (on, options) => {
         <Text color={current === name ? C.blue : C.text}>{label}</Text>
       </Button>
     )
-    rows.push(
+    fixed.push(
       <Box key="tabs" flexDirection="row" gap={1}>
         {tab('overview', OVERVIEW_LABEL)}
         {tab('messages', MESSAGE_LABEL)}
+      </Box>,
+      <Box key="sep" flexDirection="row" height={1} flexShrink={0}>
+        <Text color={C.surface}>{'─'.repeat(inner)}</Text>
       </Box>,
     )
     if (current === 'messages') {
@@ -1539,6 +1580,8 @@ export const register: Register = (on, options) => {
           plain
           onPress={async () => {
             await update($, messageFilter, () => name)
+            // 换了详略，回到最新那条
+            await update($, paneOffset, () => -1)
             $.ui.invalidate('ui.render')
           }}
           hover={{ color: C.blue }}
@@ -1546,7 +1589,7 @@ export const register: Register = (on, options) => {
           <Text color={which === name ? C.blue : C.surface}>{label}</Text>
         </Button>
       )
-      rows.push(
+      fixed.push(
         <Box key="filters" flexDirection="row" gap={1}>
           {filter('user', FILTER_LABELS.user)}
           {filter('brief', FILTER_LABELS.brief)}
@@ -1554,7 +1597,14 @@ export const register: Register = (on, options) => {
         </Box>,
       )
       const msgs = filteredMessages(await read($, messages), which)
+      let round = 0
       for (const m of msgs) {
+        // A gap between the rounds: one is told from the next
+        if (m === null) {
+          round += 1
+          rows.push(<Box key={'gap-' + round} flexDirection="row" height={1} flexShrink={0} />)
+          continue
+        }
         // The mark is three cells either way, so what follows starts at the same column; the text is
         // cut to the pane's width and not wrapped, so a line never runs under the next one
         const mark = m.role === '你' ? '>  ' : '>> '
@@ -1572,7 +1622,7 @@ export const register: Register = (on, options) => {
     } else {
       if (issueRow !== null) rows.push(issueRow)
       for (const { item, view: v } of shown) {
-        rows.push(dockRow(v.label ?? item.label, v))
+        rows.push(dockRow(v.label ?? item.label, v, 'item-' + item.id))
         if (v.rows !== undefined) {
           // An item that lists things takes a row each, under its own. A row that does something is a
           // button, so the pointer can press it; the pointer over it draws it in the hover colour
@@ -1595,7 +1645,7 @@ export const register: Register = (on, options) => {
           }
         } else if (v.below !== undefined) {
           rows.push(
-            <Box flexDirection="row">
+            <Box key={'below-' + item.id} flexDirection="row">
               {label('')}
               {segs(v.below)}
             </Box>,
@@ -1603,7 +1653,7 @@ export const register: Register = (on, options) => {
         }
         if (v.resets !== undefined) {
           rows.push(
-            <Box flexDirection="row">
+            <Box key={'resets-' + item.id} flexDirection="row">
               {label('')}
               <Text color={C.flamingo}>{'resets '}</Text>
               <Text color={C.text}>{v.resets}</Text>
@@ -1612,9 +1662,55 @@ export const register: Register = (on, options) => {
         }
       }
     }
+    // 桌宠、页签、分割线，以及消息页里那一行开关 —— 它们占的行
+    const headerHeight = (hasPet ? 1 + WALK_HEIGHT / 2 : 0) + 2 + (current === 'messages' ? 1 : 0)
+    // The content is a window of the rows: the pane stays at the top and we draw the window, so the
+    // pet and the tabs keep their place and the rows below them never show through them
+    const bodyRows = e.props.scroll?.bodyRows ?? 24
+    const asked = await read($, paneOffset)
+    // 上面下面还有行时，窗口的首行与末行是回到顶、到底的按钮 —— 那两行要从窗口的高度里
+    // 扣出来，不然树比面板高，最后两行会被切掉
+    let height = Math.max(1, bodyRows - headerHeight)
+    let top = 0
+    let above = 0
+    let below = 0
+    for (let round = 0; round < 2; round++) {
+      const last = Math.max(0, rows.length - height)
+      top = asked < 0 ? last : Math.min(asked, last)
+      above = top
+      below = Math.max(0, rows.length - top - height)
+      const markers = (above > 0 ? 1 : 0) + (below > 0 ? 1 : 0)
+      const next = Math.max(1, bodyRows - headerHeight - markers)
+      if (next === height) break
+      height = next
+    }
+    paneHeight = height
+    paneTotal = rows.length
+    const window = rows.slice(top, top + height)
+    const jump = (key: string, label: string, where: number) => (
+      <Button
+        key={key}
+        plain
+        onPress={async () => {
+          await update($, paneOffset, () => where)
+          $.ui.invalidate('ui.render')
+        }}
+        hover={{ color: C.blue }}
+      >
+        <Text color={C.surface}>{label}</Text>
+      </Button>
+    )
     return (
       <Box flexDirection="column" paddingX={1}>
-        {rows}
+        {fixed}
+        <Box flexDirection="column">
+          {above > 0 ? <Box key="up">{jump('up', `↑ 上面的 ${above} 行`, 0)}</Box> : null}
+          {window}
+          {below > 0 ? <Box key="down">{jump('down', `↓ 下面的 ${below} 行`, -1)}</Box> : null}
+          {/* The rows under the window, as a space of their height: the tree is as tall as the content
+              is, so the wheel has something to scroll, but they are not drawn */}
+          {below > 0 ? <Box key="rest" height={below} /> : null}
+        </Box>
       </Box>
     )
   })
