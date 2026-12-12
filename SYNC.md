@@ -130,24 +130,77 @@ README 里也写了另一种配法：把市场指到仓库的 `url#latest`（一
 
 ---
 
-## 四、上游更新后怎么同步（描述，具体操作你定）
+## 四、上游更新后怎么同步
 
-1. 从 `upstream` remote 拉取上游的新 tag
-2. 基于新 tag 开一个分支
-3. 用 rebase（或 merge，你偏好哪个用哪个）把本 fork 的改动重放上去
-4. 逐个解决可能冲突的四个文件：
+上游的基点是 `v1.4.3`（commit `8169295`）。上游发新版后按下面走。
+
+### 用 merge，不用 rebase
+
+已经发出去的 tag（`v1.4.3-cn.1` 起）不能动 —— rebase 会把 fork 的历史整个重写，
+那些 release 的链接就全废了。merge 只多一个合并提交，已发的 release 一直有效 ✓
+
+### 步骤
+
+```bash
+git fetch upstream --tags
+
+# 先看上游动了什么、我们碰没碰过 —— 没碰过的直接合进来，零冲突
+git log --oneline upstream/v1.4.3..upstream/v1.4.4
+git diff --stat upstream/v1.4.3 upstream/v1.4.4
+
+git checkout -b sync/upstream-v1.4.4
+git merge upstream/v1.4.4
+# 解冲突（见下）
+go build ./... && go test ./...
+```
+
+冲突解完，**版本号改成 `1.4.4-cn.1`**（上游版本 + fork 后缀，后缀重新从 1 起），
+三处要一起改：
+
+| 文件 | 改什么 |
+|---|---|
+| `.claude-plugin/plugin.json` | `version` |
+| `internal/version/version.go` | `var Version`（源码里的缺省值） |
+| `CHANGELOG.md` | 顶部加 `## v1.4.4-cn.1` 一段 |
+
+然后：
+
+```bash
+git commit -m "同步上游 v1.4.4"
+git tag -a v1.4.4-cn.1 -m "fork: 基于上游 v1.4.4"
+git push origin main v1.4.4-cn.1      # CI 跑测试并发 release
+```
+
+**推之前按 feature 检查一遍 commit 粒度**（见第八节）。
+
+### 冲突怎么办
+
+先分清两边：我们的改动集中在 **mod 侧（`hooks/*.ts`）**，上游的改动大多在 **Go 侧**。
+两边都改过的文件才是真冲突。
 
 | 文件 | 冲突时怎么办 |
 |---|---|
-| `hooks/items.ts` | 上游加了新项 → 把新项的 `label`/`short`/`name`/`group`/`description` 按同样规则翻成中文；上游改了某项的结构 → 保留上游的字段，把中文值套上去 |
-| `hooks/layout.ts` | 上游若已修好 CJK 宽度（用 `cellWidth`/`padEndCells`）→ 删掉我们的 `padEndCells`，改成用上游的 |
-| `hooks/register.tsx` | 三处独立：① CJK 宽度那 5 处 ② MiniMax 那段 ③ `register` 签名 `(on, options)`。上游若改了 `refreshUsage` 的结构，把 MiniMax 的合并逻辑跟着挪 |
-| `.claude-plugin/plugin.json` | 上游若也加了 `userConfig`，把两项合并进去，别覆盖掉 |
+| `hooks/items.ts` | 我们的功能（计划行、配额行、消息页）保住；上游新增的项按同样规则翻成中文（`label`/`short`/`name`/`group`/`description`），上游改了某项的结构就保留上游的字段、把中文值套上去 |
+| `hooks/register.tsx` | 我们的四块是独立的：中文与 CJK 宽度、配额、计划行、消息页与滚动窗口。上游改了 `refreshUsage` 或 `ui.render` 的结构，就把我们的块跟着挪 |
+| `hooks/layout.ts` | 上游若已修好 CJK 宽度（用了 `cellWidth`/`padEndCells`）→ 删掉我们的 `padEndCells`，改用上游的 |
+| `hooks/format.ts` | 同上：我们加的 `cellWidth`/`padEndCells`/`truncateCells` 若与上游重名，取上游的 |
+| `hooks/paths.ts` | `CLAUDE_CONFIG_DIR` 那段是我们加的，上游若也加了 → 合并成一个 |
+| `types/index.d.ts` | 我们的 `PlanInfo`/`QuotaRow` 等类型；上游若加了 `userConfig` 字段，两边合并，别覆盖 |
+| `.claude-plugin/plugin.json` | 上游若也加了 `userConfig`，把两项合并进去 |
+| Go 侧（`internal/**`） | 上游的改动大多是小修，逐个看，能取上游就取 |
+| `install.sh` / `install.ps1` / `uninstall.*` | 我们的仓库地址与 tap 要保住，上游的其余改动取上游的 |
+| `.goreleaser.yaml` / `.github/workflows/release.yml` | 我们去掉了 `brews`/`scoops`（这个 fork 没有 tap 与 bucket），加了 `latest` tag 那一步 —— 保住这两处 |
 
-5. 推到你自己的 fork（`origin`）
-6. Claude Code 里 `/reload-plugins`
+### 同步完还要改市场源
 
----
+`SourceFrom()` 拼的是 `Repo#v<版本>`，版本号变了，市场指着的 tag 也得跟着走：
+
+```bash
+claude plugin marketplace remove ccdrawu
+claude plugin marketplace add "https://github.com/KobeBryant-24/ccdrawu.git#v1.4.4-cn.1"
+```
+
+不然 `ccdrawu install claude` 还会按旧版本号找 tag。
 
 ## 五、remote 现状
 
@@ -179,3 +232,28 @@ README 里也写了另一种配法：把市场指到仓库的 `url#latest`（一
 
 上游那个 GitHub 版插件已经**卸载**（`claude plugin uninstall ccdrawu`），但它的**市场保留着**
 （`claude plugin marketplace list` 里还能看到 `ccdrawu`），想看上游源码或对比时可以用。
+
+## 八、推送前：commit 的粒度
+
+开发过程中可以每轮会话提交一次，提交留在本地。**推到远端之前**要把已有的提交
+重建一遍：
+
+- 每个提交以 **feature 为粒度**。一个提交太大可以拆，但要说明拆成了什么。
+- 每个提交简要说明改了什么。
+- 有单元测试的，每次修改的测试都要通过。
+- 目标：推出去的历史有条理、可读。别人看到的是「加了任务列表、滚动窗口」，
+  而不是「这插件黑屏了三次」。
+
+重建的做法（保留旧历史以便回退）：
+
+```bash
+git branch backup/pre-rebuild            # 先备份
+git checkout -b rebuild <基点>           # 从要重写的那个点开新分支
+git cherry-pick --no-commit <一组 commit>   # 按 feature 取
+git commit -m "<这个 feature 的说明>"
+# …各组做完
+git branch -f main rebuild && git checkout main
+git push --force-with-lease origin main
+```
+
+**版本号跟着发布走**：上游 `v1.4.4` 对应本 fork 的 `1.4.4-cn.1`，后缀重新从 1 起。
